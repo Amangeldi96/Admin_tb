@@ -1,0 +1,637 @@
+/* ══════════════════════════════════════════════════════════════════════
+   Админ-панель: мөөнөт редактору + жалпы дизайн жакшыртуулары
+   (styles.css'тен кийин жүктөлөт, ошондуктан анын үстүнөн жазат)
+   ══════════════════════════════════════════════════════════════════════ */
+
+:root {
+  --ok: #16a34a;
+  --ok-bg: #e7f8ee;
+  --soon: #ea7a12;
+  --soon-bg: #fff2e2;
+  --bad: #e03e5c;
+  --bad-bg: #ffe8ec;
+  --ring: 0 0 0 3px #8e32ee33;
+  --card-shadow: 0 1px 2px #2a124a0a, 0 8px 28px #4f26770d;
+  --card-shadow-hover: 0 2px 4px #2a124a0f, 0 16px 40px #4f267722;
+}
+
+/* ─── Жалпы жылмалык ─── */
+button,
+.ad-card,
+.stat,
+.quick,
+.settings-card {
+  transition: background-color 0.18s ease, color 0.18s ease, box-shadow 0.22s ease,
+    transform 0.18s ease, border-color 0.18s ease, opacity 0.18s ease;
+}
+button:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible {
+  outline: none;
+  box-shadow: var(--ring);
+}
+.search:focus-within,
+.top-search:focus-within {
+  border-color: #b98af0;
+  box-shadow: var(--ring);
+}
+
+/* ─── Карталар ─── */
+.ad-card {
+  box-shadow: var(--card-shadow);
+  border-color: #ece6f4;
+  align-items: start;
+}
+.ad-card:hover {
+  box-shadow: var(--card-shadow-hover);
+  border-color: #dccbf3;
+}
+.ad-info {
+  min-width: 0;
+}
+.ad-info h3 {
+  line-height: 1.3;
+  letter-spacing: -0.01em;
+}
+.stat:hover,
+.quick:hover,
+.settings-card:hover {
+  transform: translateY(-2px);
+  box-shadow: var(--card-shadow-hover);
+}
+.ad-actions button:not(:disabled):hover {
+  transform: translateY(-1px);
+  filter: saturate(1.15);
+}
+.ad-actions .approve:not(:disabled):hover {
+  background: #d3f3df;
+}
+.ad-actions .reject:not(:disabled):hover {
+  background: #ffd7de;
+}
+.ad-actions button:disabled {
+  cursor: progress;
+}
+
+/* ─── Тост ─── */
+.toast {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  max-width: min(440px, calc(100vw - 32px));
+  border-radius: 14px;
+  padding: 14px 18px;
+  font-weight: 600;
+  font-size: 13px;
+  line-height: 1.45;
+  background: linear-gradient(135deg, #2a1d3b, #1d1528);
+  box-shadow: 0 18px 50px #1a0d2c55;
+  animation: toast-in 0.28s cubic-bezier(0.2, 0.9, 0.3, 1.2);
+}
+@keyframes toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(14px) scale(0.97);
+  }
+}
+
+/* ─── Тулбар: иреттөө ─── */
+.toolbar {
+  flex-wrap: wrap;
+}
+.toolbar-right {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.sort-pills {
+  display: flex;
+  gap: 4px;
+  padding: 4px;
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: 13px;
+}
+.sort-pills button {
+  border: 0;
+  background: transparent;
+  color: #766e80;
+  font-weight: 600;
+  font-size: 13px;
+  padding: 9px 13px;
+  border-radius: 9px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+.sort-pills button:hover {
+  background: #f5effc;
+  color: #6c19d8;
+}
+.sort-pills button.active {
+  background: #f0e4ff;
+  color: #6c19d8;
+}
+.sort-pills button.active.danger {
+  background: var(--bad-bg);
+  color: var(--bad);
+}
+.sort-pills em {
+  font-style: normal;
+  font-size: 11px;
+  border-radius: 99px;
+  background: var(--bad);
+  color: #fff;
+  padding: 1px 7px;
+}
+
+/* ─── Мөөнөт тилкеси (карточкада) ─── */
+.expiry-strip {
+  margin-top: 12px;
+  width: 100%;
+  max-width: 460px;
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 9px 11px;
+  border-radius: 13px;
+  border: 1px solid transparent;
+  text-align: left;
+  font: inherit;
+  cursor: pointer;
+}
+.expiry-strip > svg {
+  width: 30px;
+  height: 30px;
+  padding: 6px;
+  border-radius: 10px;
+  flex: none;
+  background: #ffffffb3;
+}
+.expiry-strip > div {
+  min-width: 0;
+  flex: 1;
+}
+.expiry-strip b {
+  display: block;
+  font-size: 13px;
+  font-weight: 800;
+}
+.expiry-strip small {
+  display: block;
+  font-size: 11px;
+  opacity: 0.8;
+  margin-top: 2px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.expiry-edit {
+  flex: none;
+  font-size: 11px;
+  font-weight: 800;
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: #ffffffc9;
+  opacity: 0.85;
+}
+.expiry-strip:hover .expiry-edit {
+  opacity: 1;
+  background: #fff;
+}
+.expiry-strip:hover {
+  transform: translateY(-1px);
+}
+.expiry-strip.ok {
+  background: var(--ok-bg);
+  color: #0f7a3c;
+  border-color: #c9efd8;
+}
+.expiry-strip.soon {
+  background: var(--soon-bg);
+  color: #b85a06;
+  border-color: #ffdcb3;
+}
+.expiry-strip.expired {
+  background: var(--bad-bg);
+  color: #c2304c;
+  border-color: #ffc9d3;
+}
+.expiry-strip.none {
+  background: #f4f1f8;
+  color: #6d6579;
+  border: 1px dashed #d6cde3;
+}
+.expiry-strip.pending {
+  background: #f3ecff;
+  color: #6c19d8;
+  cursor: default;
+}
+.expiry-strip.pending:hover {
+  transform: none;
+}
+
+/* ─── Мөөнөт модалы ─── */
+.expiry-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  background: #1a0e2b66;
+  backdrop-filter: blur(6px);
+  display: grid;
+  place-items: center;
+  padding: 18px;
+  animation: fade-in 0.18s ease;
+}
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+}
+.expiry-modal {
+  width: min(520px, 100%);
+  max-height: calc(100vh - 36px);
+  overflow: auto;
+  background: #fff;
+  border-radius: 24px;
+  padding: 22px;
+  box-shadow: 0 30px 80px #1a0d2c47;
+  animation: pop-in 0.26s cubic-bezier(0.2, 0.9, 0.3, 1.15);
+}
+@keyframes pop-in {
+  from {
+    opacity: 0;
+    transform: translateY(16px) scale(0.97);
+  }
+}
+.expiry-head {
+  display: flex;
+  align-items: center;
+  gap: 13px;
+  margin-bottom: 18px;
+}
+.expiry-head > div:nth-child(2) {
+  min-width: 0;
+  flex: 1;
+}
+.expiry-head-icon {
+  width: 48px;
+  height: 48px;
+  border-radius: 16px;
+  display: grid;
+  place-items: center;
+  color: #fff;
+  background: linear-gradient(140deg, #a547ff, #6412cb);
+  box-shadow: 0 10px 24px #8e32ee40;
+  flex: none;
+}
+.expiry-head-icon svg {
+  width: 24px;
+}
+.expiry-head h3 {
+  margin: 0;
+  font-size: 19px;
+  letter-spacing: -0.01em;
+}
+.expiry-head p {
+  margin: 3px 0 0;
+  color: var(--muted);
+  font-size: 13px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.expiry-close {
+  width: 38px;
+  height: 38px;
+  border-radius: 12px;
+  border: 0;
+  background: #f4f1f8;
+  color: #6d6579;
+  display: grid;
+  place-items: center;
+  flex: none;
+}
+.expiry-close:hover {
+  background: #ece5f5;
+  color: #2d2338;
+}
+.expiry-close svg {
+  width: 18px;
+}
+
+.expiry-segment {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+  padding: 4px;
+  border-radius: 14px;
+  background: #f4f1f8;
+  margin-bottom: 14px;
+}
+.expiry-segment button {
+  border: 0;
+  background: transparent;
+  border-radius: 11px;
+  padding: 10px;
+  font-weight: 700;
+  font-size: 13px;
+  color: #6d6579;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+}
+.expiry-segment button svg {
+  width: 16px;
+}
+.expiry-segment button.active {
+  background: #fff;
+  color: #6c19d8;
+  box-shadow: 0 3px 10px #4f26771a;
+}
+
+.expiry-current {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 2px 10px;
+  align-items: center;
+  padding: 13px 14px;
+  border-radius: 14px;
+  background: #faf8fd;
+  border: 1px solid #efe9f6;
+  margin-bottom: 14px;
+}
+.expiry-current span {
+  grid-column: 1 / -1;
+  font-size: 11px;
+  color: var(--muted);
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.expiry-current b {
+  font-size: 15px;
+}
+.expiry-current em {
+  font-style: normal;
+  font-size: 12px;
+  font-weight: 800;
+  padding: 4px 9px;
+  border-radius: 99px;
+}
+.expiry-current em.ok {
+  background: var(--ok-bg);
+  color: var(--ok);
+}
+.expiry-current em.soon {
+  background: var(--soon-bg);
+  color: var(--soon);
+}
+.expiry-current em.expired {
+  background: var(--bad-bg);
+  color: var(--bad);
+}
+.expiry-current small {
+  grid-column: 1 / -1;
+  color: #9a93a6;
+  font-size: 11px;
+  margin-top: 4px;
+}
+
+.expiry-inputs {
+  display: grid;
+  grid-template-columns: 1.3fr 1fr;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+.expiry-inputs label {
+  display: grid;
+  gap: 6px;
+}
+.expiry-inputs label span {
+  font-size: 12px;
+  font-weight: 700;
+  color: #5f566c;
+}
+.expiry-inputs input {
+  height: 50px;
+  width: 100%;
+  border: 1.5px solid #e3dbee;
+  border-radius: 13px;
+  padding: 0 13px;
+  font-size: 16px;
+  font-weight: 700;
+  color: #241b30;
+  background: #fff;
+}
+.expiry-inputs input:focus {
+  border-color: #a463ef;
+  box-shadow: var(--ring);
+  outline: none;
+}
+
+.expiry-quick {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 7px;
+  margin-bottom: 8px;
+}
+.expiry-quick button {
+  border: 1px solid #e8dff3;
+  background: #fff;
+  color: #6c19d8;
+  font-weight: 800;
+  font-size: 12px;
+  padding: 9px 6px;
+  border-radius: 10px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+}
+.expiry-quick button svg {
+  width: 14px;
+}
+.expiry-quick button:hover {
+  background: #f5edff;
+  border-color: #d5bdf3;
+}
+.expiry-quick button.minus {
+  color: #8a8195;
+}
+.expiry-quick.secondary {
+  margin-bottom: 14px;
+}
+.expiry-quick.secondary button {
+  color: #4e4659;
+  font-weight: 700;
+  background: #faf8fd;
+}
+.expiry-quick button.danger-soft {
+  color: var(--bad);
+  border-color: #ffd0d9;
+  background: #fff6f8;
+}
+.expiry-quick button.danger-soft:hover {
+  background: var(--bad-bg);
+}
+
+.expiry-summary {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 13px 14px;
+  border-radius: 14px;
+  margin-bottom: 18px;
+  background: #f4f1f8;
+  color: #4e4659;
+}
+.expiry-summary > svg {
+  width: 22px;
+  flex: none;
+}
+.expiry-summary b {
+  display: block;
+  font-size: 15px;
+}
+.expiry-summary span {
+  display: block;
+  font-size: 12px;
+  margin-top: 2px;
+  opacity: 0.9;
+}
+.expiry-summary.ok {
+  background: var(--ok-bg);
+  color: #0f7a3c;
+}
+.expiry-summary.soon {
+  background: var(--soon-bg);
+  color: #b85a06;
+}
+.expiry-summary.expired {
+  background: var(--bad-bg);
+  color: #c2304c;
+}
+
+.expiry-actions {
+  display: grid;
+  grid-template-columns: 1fr 1.4fr;
+  gap: 10px;
+}
+.expiry-actions button {
+  height: 50px;
+  border-radius: 14px;
+  border: 0;
+  font-weight: 800;
+  font-size: 14px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+.expiry-actions svg {
+  width: 18px;
+}
+.expiry-cancel {
+  background: #f4f1f8;
+  color: #4e4659;
+}
+.expiry-cancel:hover:not(:disabled) {
+  background: #ebe4f3;
+}
+.expiry-save {
+  color: #fff;
+  background: linear-gradient(120deg, #9a3ff2, #6412cb);
+  box-shadow: 0 10px 24px #8e32ee40;
+}
+.expiry-save:hover:not(:disabled) {
+  transform: translateY(-1px);
+  box-shadow: 0 14px 30px #8e32ee55;
+}
+.expiry-save:disabled {
+  background: #d9cfe6;
+  box-shadow: none;
+  cursor: not-allowed;
+}
+
+.spin {
+  animation: spin 0.9s linear infinite;
+}
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* ─── Телефон ─── */
+@media (max-width: 760px) {
+  .toolbar-right {
+    width: 100%;
+    margin-top: 10px;
+  }
+  .sort-pills {
+    width: 100%;
+    overflow-x: auto;
+  }
+  .sort-pills button {
+    flex: 1;
+    justify-content: center;
+  }
+  .expiry-strip {
+    max-width: none;
+  }
+  .expiry-backdrop {
+    place-items: end center;
+    padding: 0;
+  }
+  .expiry-modal {
+    width: 100%;
+    max-height: 92vh;
+    border-radius: 24px 24px 0 0;
+    padding: 18px 16px calc(18px + env(safe-area-inset-bottom));
+    animation: sheet-in 0.3s cubic-bezier(0.2, 0.9, 0.3, 1);
+  }
+  @keyframes sheet-in {
+    from {
+      transform: translateY(100%);
+    }
+  }
+  .expiry-inputs {
+    grid-template-columns: 1fr 1fr;
+  }
+  .expiry-quick {
+    grid-template-columns: repeat(4, 1fr);
+  }
+  .toast {
+    left: 16px;
+    right: 16px;
+    bottom: calc(84px + env(safe-area-inset-bottom));
+    max-width: none;
+  }
+}
+@media (max-width: 340px) {
+  .expiry-quick {
+    grid-template-columns: repeat(2, 1fr);
+  }
+  .expiry-inputs {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+
+/* Бош маалымат тилкеси көрүнбөсүн */
+.request-details:empty {
+  display: none;
+}
