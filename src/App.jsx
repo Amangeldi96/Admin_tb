@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Activity, AlertTriangle, Bell, Check, ChevronRight, Clock3, Crown, FileText, Home, Image as ImageIcon, LoaderCircle, LockKeyhole, LogOut, Pin, Receipt, Search, Settings, ShieldCheck, Trash2, Unlock, UserRound, Users, X, ZoomIn, Eye, EyeOff } from 'lucide-react';
-import { collection, deleteDoc, doc, getDoc, getDocs, getDocsFromCache, increment, onSnapshot, serverTimestamp, setDoc, updateDoc } from 'firebase/firestore';
+import { collection, deleteDoc, doc, getDoc, getDocs, getDocsFromCache, increment, onSnapshot, query, serverTimestamp, setDoc, updateDoc, where, writeBatch } from 'firebase/firestore';
 import { onAuthStateChanged, signInWithEmailAndPassword, signOut } from 'firebase/auth';
 import { auth, db, functions } from './firebase';
 import { httpsCallable } from 'firebase/functions';
@@ -28,7 +28,8 @@ const VIP_PRICE_PER_DAY=50;
 const requestDays=v=>Math.max(0,Math.trunc(Number(v?.requestedDays||v?.vipDays||v?.durationDays||v?.days||0)));
 const requestPayment=v=>{
   const days=requestDays(v);
-  return days>0 ? days*VIP_PRICE_PER_DAY : Number(v?.totalPrice||v?.vipTotalCost||v?.amount||0);
+  const explicit=Number(v?.totalPrice||v?.vipTotalCost||v?.amount||0);
+  return explicit>0?explicit:days*VIP_PRICE_PER_DAY;
 
 };
 
@@ -112,7 +113,7 @@ function ImageViewer({images=[],startIndex=0,title='Сүрөт',onClose}){
 
 }
 
-function AdCard({ad,onApprove,onReject}){
+function AdCard({ad,onApprove,onReject,busy=false}){
 
   const kind=requestKind(ad),KindIcon=kind.icon,receipt=receiptOf(ad),adImages=imagesOf(ad);
 
@@ -146,7 +147,7 @@ function AdCard({ad,onApprove,onReject}){
 
         {(ad._collection==='vip_requests'||ad._collection==='vip_ads')&&(receipt?<button type="button" className="receipt-card" onClick={openReceipt}><div className="receipt-thumb"><img src={receipt} alt="Төлөм чеги"/><span><ZoomIn/>Чоңойтуу</span></div><div className="receipt-caption"><Receipt/><div><b>Төлөм чеги</b><small>Басып чоңойтуңуз</small></div></div></button>:<div className="receipt-empty"><Receipt/><b>Чек жок</b><small>Сүрөт келген эмес</small></div>)}
 
-        <div className="ad-actions">{ad._pending&&<button className="approve" onClick={()=>onApprove(ad)}><Check/>Уруксат</button>}<button className="reject" onClick={()=>onReject(ad)}><Trash2/>Өчүрүү</button></div>
+        <div className="ad-actions">{ad._pending&&<button className="approve" disabled={busy} onClick={()=>onApprove(ad)}>{busy?<LoaderCircle className="spin"/>:<Check/>}{busy?'Сакталууда…':'Уруксат'}</button>}<button className="reject" disabled={busy} onClick={()=>onReject(ad)}><Trash2/>{ad._collection==='vip_requests'?'Четке кагуу':'Өчүрүү'}</button></div>
 
       </div>
 
@@ -158,9 +159,9 @@ function AdCard({ad,onApprove,onReject}){
 
 }
 
-function Dashboard({users,ads,vipAds,pending,logs,setPage}){const blocked=users.filter(u=>u.status==='blocked').length;const today=new Date().toDateString();const newUsers=users.filter(u=>asDate(u.createdAt)?.toDateString()===today).length;const newAds=ads.filter(a=>asDate(a.createdAt||a.timestamp)?.toDateString()===today).length;return <><section className="dashboard-brand"><Logo className="dashboard-logo"/><div><span className="dashboard-kicker">ТОКТОГУЛ БАЗАР</span><h1>Башкаруу борбору</h1><p>Жарнамалар, колдонуучулар жана системанын бүгүнкү абалы бир жерде.</p></div></section><header className="page-title dashboard-title"><div><h1>Жалпы маалымат</h1><p className="subtitle">Системанын бүгүнкү абалы</p></div></header><section className="stats"><Stat icon={Users} label="Катталган аккаунттар" value={users.length} color="purple"/><Stat icon={FileText} label="Активдүү жарыялар" value={ads.filter(a=>a.status==='approved').length+vipAds.filter(a=>a.status==='active').length} color="violet"/><Stat icon={Clock3} label="Текшерүүдө" value={pending.length} color="orange"/><Stat icon={ShieldCheck} label="Блоктолгондор" value={blocked} color="red"/></section><section className="dashboard-middle"><div className="activity-card"><div className="activity-title">Бүгүнкү активдүүлүк</div><div className="activity-number"><strong>+{newUsers}</strong><small>жаңы колдонуучу</small></div><div className="activity-number"><strong>+{newAds}</strong><small>жаңы жарыя</small></div><svg viewBox="0 0 300 100" preserveAspectRatio="none"><path d="M0 78 C35 36,50 88,85 58 S135 65,160 38 S210 54,240 24 S270 35,300 8"/><circle cx="300" cy="8" r="5"/></svg></div><div className="quick-panel"><h2>Тез башкаруу</h2><button className="quick" onClick={()=>setPage('ads')}><i><FileText/></i><div><b>Жарнамаларды текшерүү</b><span>{pending.length} жарыя чечим күтүп турат</span></div><ChevronRight/></button><button className="quick warning" onClick={()=>setPage('violations')}><i><AlertTriangle/></i><div><b>Эреже бузуулар</b><span>{blocked} жаңы билдирүү</span></div><ChevronRight/></button><button className="quick" onClick={()=>setPage('users')}><i><Users/></i><div><b>Колдонуучулар</b><span>Издөө жана блоктоо</span></div><ChevronRight/></button></div></section><section className="recent"><div className="section-head"><h2>Акыркы аракеттер</h2><button onClick={()=>setPage('logs')}>Баарын көрүү <ChevronRight/></button></div><div className="list-card">{logs.slice(0,5).map(l=><div className="log" key={l.id}><i><Activity/></i><div><b>{l.message||l.action||'Аракет'}</b><span>{l.details||l.adminEmail||'Админ'}</span></div><time>{ago(l.createdAt)}</time></div>)}{!logs.length&&<Empty text="Аракеттер жок"/>}</div></section></>}
+function Dashboard({users,ads,vipAds,pending,logs,setPage}){const blocked=users.filter(u=>u.status==='blocked').length;const today=new Date().toDateString();const newUsers=users.filter(u=>asDate(u.createdAt)?.toDateString()===today).length;const newAds=ads.filter(a=>asDate(a.createdAt||a.timestamp)?.toDateString()===today).length;return <><section className="dashboard-brand"><Logo className="dashboard-logo"/><div><span className="dashboard-kicker">ТОКТОГУЛ БАЗАР</span><h1>Башкаруу борбору</h1><p>Жарнамалар, колдонуучулар жана системанын бүгүнкү абалы бир жерде.</p></div></section><header className="page-title dashboard-title"><div><h1>Жалпы маалымат</h1><p className="subtitle">Системанын бүгүнкү абалы</p></div></header><section className="stats"><Stat icon={Users} label="Катталган аккаунттар" value={users.length} color="purple"/><Stat icon={FileText} label="Активдүү жарыялар" value={ads.filter(a=>a.status==='approved'||a.status==='active').length+vipAds.filter(a=>a.status==='active').length} color="violet"/><Stat icon={Clock3} label="Текшерүүдө" value={pending.length} color="orange"/><Stat icon={ShieldCheck} label="Блоктолгондор" value={blocked} color="red"/></section><section className="dashboard-middle"><div className="activity-card"><div className="activity-title">Бүгүнкү активдүүлүк</div><div className="activity-number"><strong>+{newUsers}</strong><small>жаңы колдонуучу</small></div><div className="activity-number"><strong>+{newAds}</strong><small>жаңы жарыя</small></div><svg viewBox="0 0 300 100" preserveAspectRatio="none"><path d="M0 78 C35 36,50 88,85 58 S135 65,160 38 S210 54,240 24 S270 35,300 8"/><circle cx="300" cy="8" r="5"/></svg></div><div className="quick-panel"><h2>Тез башкаруу</h2><button className="quick" onClick={()=>setPage('ads')}><i><FileText/></i><div><b>Жарнамаларды текшерүү</b><span>{pending.length} жарыя чечим күтүп турат</span></div><ChevronRight/></button><button className="quick warning" onClick={()=>setPage('violations')}><i><AlertTriangle/></i><div><b>Эреже бузуулар</b><span>{blocked} жаңы билдирүү</span></div><ChevronRight/></button><button className="quick" onClick={()=>setPage('users')}><i><Users/></i><div><b>Колдонуучулар</b><span>Издөө жана блоктоо</span></div><ChevronRight/></button></div></section><section className="recent"><div className="section-head"><h2>Акыркы аракеттер</h2><button onClick={()=>setPage('logs')}>Баарын көрүү <ChevronRight/></button></div><div className="list-card">{logs.slice(0,5).map(l=><div className="log" key={l.id}><i><Activity/></i><div><b>{l.message||l.action||'Аракет'}</b><span>{l.details||l.adminEmail||'Админ'}</span></div><time>{ago(l.createdAt)}</time></div>)}{!logs.length&&<Empty text="Аракеттер жок"/>}</div></section></>}
 
-function AdsPage({pending,normal,vip,approve,reject,globalSearch=''}){const[tab,setTab]=useState('pending');const[search,setSearch]=useState('');const data=tab==='pending'?pending:tab==='vip'?vip:normal;const q=(search||globalSearch).trim().toLowerCase();const filtered=data.filter(x=>`${titleOf(x)} ${ownerOf(x)} ${x.categoryName||x.category||''}`.toLowerCase().includes(q));return <><header className="page-title"><div><h1>Жарнамалар</h1><p className="subtitle">Бардык жарыяларды башкаруу</p></div></header><div className="toolbar"><div className="tabs"><button className={tab==='pending'?'active':''} onClick={()=>setTab('pending')}>Текшерүүдө <em>{pending.length}</em></button><button className={tab==='normal'?'active':''} onClick={()=>setTab('normal')}>Кадимки <em>{normal.length}</em></button><button className={tab==='vip'?'active':''} onClick={()=>setTab('vip')}>VIP <em>{vip.length}</em></button></div><label className="search"><Search/><input placeholder="Жарнаманы издөө" value={search} onChange={e=>setSearch(e.target.value)}/></label></div><div className="ad-list">{filtered.map(ad=><AdCard key={`${ad._collection}-${ad.id}`} ad={ad} onApprove={approve} onReject={reject}/>)}{!filtered.length&&<Empty text="Жарнама табылган жок"/>}</div></>}
+function AdsPage({pending,normal,vip,approve,reject,busyId=null,globalSearch=''}){const[tab,setTab]=useState('pending');const[search,setSearch]=useState('');const data=tab==='pending'?pending:tab==='vip'?vip:normal;const q=(search||globalSearch).trim().toLowerCase();const filtered=data.filter(x=>`${titleOf(x)} ${ownerOf(x)} ${x.categoryName||x.category||''}`.toLowerCase().includes(q));return <><header className="page-title"><div><h1>Жарнамалар</h1><p className="subtitle">Бардык жарыяларды башкаруу</p></div></header><div className="toolbar"><div className="tabs"><button className={tab==='pending'?'active':''} onClick={()=>setTab('pending')}>Текшерүүдө <em>{pending.length}</em></button><button className={tab==='normal'?'active':''} onClick={()=>setTab('normal')}>Кадимки <em>{normal.length}</em></button><button className={tab==='vip'?'active':''} onClick={()=>setTab('vip')}>VIP <em>{vip.length}</em></button></div><label className="search"><Search/><input placeholder="Жарнаманы издөө" value={search} onChange={e=>setSearch(e.target.value)}/></label></div><div className="ad-list">{filtered.map(ad=><AdCard key={`${ad._collection}-${ad.id}`} ad={ad} onApprove={approve} onReject={reject} busy={busyId===`${ad._collection}-${ad.id}`}/>)}{!filtered.length&&<Empty text="Жарнама табылган жок"/>}</div></>}
 
 function UsersPage({users,onBlock,onUnblock,onDelete,globalSearch=''}){const[search,setSearch]=useState('');const q=(search||globalSearch).trim().toLowerCase();const filtered=users.filter(u=>`${u.name||u.displayName||''} ${u.email||''} ${u.phone||''}`.toLowerCase().includes(q));return <><header className="page-title"><div><h1>Колдонуучулар</h1><p className="subtitle">Аккаунттарды издөө, текшерүү жана башкаруу</p></div></header><label className="search wide"><Search/><input placeholder="Аты, почтасы же телефону менен издөө" value={search} onChange={e=>setSearch(e.target.value)}/></label><div className="table-card"><div className="table-head"><span>Колдонуучу</span><span>Рейтинг</span><span>Статус</span><span>Катталган</span><span>Аракет</span></div>{filtered.map(u=><div className="user-row" key={u.id}><div className="user"><div className="avatar">{imageOf(u)?<img src={imageOf(u)} alt=""/>:<UserRound/>}</div><div><b>{u.name||u.displayName||'Аты жок'}</b><span>{u.email||u.phone||u.id}</span></div></div><b>{Number(u.rating||0).toFixed(1)}</b><div>{u.status==='blocked'?<Badge tone="red">Блоктолгон</Badge>:<Badge tone="green">Активдүү</Badge>}</div><span>{asDate(u.createdAt)?.toLocaleDateString('ky-KG')||'—'}</span><div className="user-actions"><button className={`outline mini ${u.status==='blocked'?'green':''}`} onClick={()=>u.status==='blocked'?onUnblock(u):onBlock(u)}>{u.status==='blocked'?<Unlock/>:<LockKeyhole/>}{u.status==='blocked'?'Блоктон чыгаруу':'Блоктоо'}</button><button className="outline mini danger" onClick={()=>onDelete(u)}><Trash2/>Өчүрүү</button></div></div>)}{!filtered.length&&<Empty text="Колдонуучу табылган жок"/>}</div></>}
 
@@ -170,7 +171,7 @@ function Modal({title,children,onClose}){return <div className="modal-backdrop" 
 
 function ConfirmModal({title,text,confirmText='Ооба',cancelText='Жок',tone='danger',onConfirm,onClose}){return <div className="confirm-backdrop" onMouseDown={e=>e.target===e.currentTarget&&onClose()}><div className="confirm-modal" role="dialog" aria-modal="true"><div className={`confirm-icon ${tone}`}><AlertTriangle/></div><h3>{title}</h3><p>{text}</p><div className="confirm-actions"><button className="confirm-cancel" onClick={onClose}>{cancelText}</button><button className={`confirm-yes ${tone}`} onClick={onConfirm}>{confirmText}</button></div></div></div>}
 
-function AdminApp({authUser}){const[page,setPage]=useState('dashboard'),[notice,setNotice]=useState(''),[error,setError]=useState(''),[globalSearch,setGlobalSearch]=useState('');const[ads,setAds]=useState([]),[vipAds,setVipAds]=useState([]),[requests,setRequests]=useState([]),[users,setUsers]=useState([]),[logs,setLogs]=useState([]),[reports,setReports]=useState([]);const[blockTarget,setBlockTarget]=useState(null),[deleteTarget,setDeleteTarget]=useState(null),[userDeleteTarget,setUserDeleteTarget]=useState(null),[clearTarget,setClearTarget]=useState(null),[reason,setReason]=useState('Эрежени бузган'),[days,setDays]=useState(3),[notificationPermission,setNotificationPermission]=useState(()=>typeof Notification==='undefined'?'unsupported':Notification.permission);
+function AdminApp({authUser}){const[page,setPage]=useState('dashboard'),[notice,setNotice]=useState(''),[error,setError]=useState(''),[globalSearch,setGlobalSearch]=useState('');const[ads,setAds]=useState([]),[vipAds,setVipAds]=useState([]),[requests,setRequests]=useState([]),[users,setUsers]=useState([]),[logs,setLogs]=useState([]),[reports,setReports]=useState([]);const[blockTarget,setBlockTarget]=useState(null),[deleteTarget,setDeleteTarget]=useState(null),[userDeleteTarget,setUserDeleteTarget]=useState(null),[clearTarget,setClearTarget]=useState(null),[reason,setReason]=useState('Эрежени бузган'),[days,setDays]=useState(3),[busyId,setBusyId]=useState(null),[notificationPermission,setNotificationPermission]=useState(()=>typeof Notification==='undefined'?'unsupported':Notification.permission);
 
 useEffect(()=>{
   let alive=true;
@@ -306,498 +307,206 @@ const confirmClear=async()=>{
 
 };
 
-const deleteUrlsOf=v=>{
+// ─── Firestore каталарын түшүнүктүү кылуу ───────────────────────────────
+const explainError=e=>{
+  const code=e?.code||'';
+  if(code.includes('permission-denied'))return 'Firestore эрежеси бул аракетке уруксат бербей жатат (Rules). Админ email эрежеде бар экенин текшериңиз.';
+  if(code.includes('unavailable'))return 'Интернет же Firebase жеткиликсиз. Кайра аракет кылыңыз.';
+  if(code.includes('not-found'))return 'Документ табылган жок (мурда эле өчүрүлгөн болушу мүмкүн).';
+  return e?.message||'Белгисиз ката';
+};
 
-  const raw=[
+// Маанилүү эмес кадамдар (журнал ж.б.) ката берсе да негизги аракетти токтотпойт.
+const safe=async(label,fn)=>{try{return await fn()}catch(e){console.warn(label,e);return null}};
 
-    v?.imageDeleteUrls,
+const DAY_MS=24*60*60*1000;
+const AD_SUBCOLLECTIONS={ads:['rating_favorites','callers','whatsapp_users'],vip_ads:['viewers']};
 
-    v?.imgbbDeleteUrls,
-
-    v?.deleteUrls,
-
-    v?.imageDeleteUrl,
-
-    v?.imgbbDeleteUrl,
-
-    v?.deleteUrl
-
-  ];
-
-  const out=[];
-
-  raw.forEach(value=>{
-
-    (Array.isArray(value)?value:[value]).forEach(url=>{
-
-      if(typeof url==='string'&&url.trim()&&!out.includes(url.trim()))out.push(url.trim());
-
+// Жарнаманы түп-тамыры менен өчүрүү: подколлекциялар + тандалмалардагы көчүрмө + өзү.
+// (Мобилдик колдонмодогу utils/adCleanup.ts менен бирдей логика.)
+const deleteAdCompletely=async(collectionName,adId)=>{
+  const adRef=doc(db,collectionName,adId);
+  const refs=[];
+  for(const sub of AD_SUBCOLLECTIONS[collectionName]||[]){
+    const snap=await safe(`${collectionName}/${adId}/${sub}`,()=>getDocs(collection(adRef,sub)));
+    snap?.docs.forEach(d=>{
+      refs.push(d.ref);
+      if(sub==='rating_favorites')refs.push(doc(db,'users',d.id,'favorites',adId));
     });
-
-  });
-
-  return out;
-
-};
-
-const receiptDeleteUrlOf=v=>v?.receiptDeleteUrl||v?.paymentReceiptDeleteUrl||v?.checkDeleteUrl||v?.paymentProofDeleteUrl||'';
-
-
-
-const cleanupImgBB=async(deleteUrl)=>{
-
-  // ImgBB расмий API'де программалык DELETE endpoint жок.
-
-  // Жаңы жарнама сүрөттөрү upload учурунда 90 күндүк,
-
-  // төлөм чектери 7 күндүк expiration менен жүктөлөт.
-
-  // Бул функция физикалык delete болду деп жалган ийгилик кайтарбайт.
-
-  if(!deleteUrl)return {ok:false,reason:'delete_url жок'};
-
-  return {ok:false,reason:'ImgBB automatic expiration күтүлүүдө'};
-
-};
-
-
-
-const cleanupOrQueue=async({deleteUrl,kind,sourceId,adId})=>{
-
-  if(!deleteUrl)return;
-
-  const cleanup=await cleanupImgBB(deleteUrl);
-
-  if(!cleanup.ok){
-
-    const safeId=`${sourceId||adId||'cleanup'}_${kind}_${Math.random().toString(36).slice(2,9)}`;
-
-    await setDoc(doc(db,'imgbb_cleanup',safeId),{
-
-      kind,
-
-      deleteUrl,
-
-      sourceRequestId:sourceId||null,
-
-      adId:adId||null,
-
-      status:'pending',
-
-      reason:cleanup.reason,
-
-      createdAt:Date.now()
-
-    },{merge:true});
-
   }
-
-};
-
-
-
-const cleanupMany=async({deleteUrls=[],kind='ad_image',sourceId,adId})=>{
-
-  for(const deleteUrl of deleteUrls){
-
-    await cleanupOrQueue({deleteUrl,kind,sourceId,adId});
-
+  for(let i=0;i<refs.length;i+=400){
+    const chunk=refs.slice(i,i+400);
+    try{const b=writeBatch(db);chunk.forEach(r=>b.delete(r));await b.commit()}
+    catch{await Promise.all(chunk.map(r=>deleteDoc(r).catch(()=>{})))}
   }
-
+  await deleteDoc(adRef);
 };
-
-
 
 const approve=async item=>{
-
+  const key=`${item._collection}-${item.id}`;
+  if(busyId)return;
+  setBusyId(key);
   try{
-
-    if(item._collection==='ads'){
-
-      await updateDoc(doc(db,'ads',item.id),{status:'approved'});
-
-      await writeLog('Жарнама кабыл алынды',titleOf(item));
-
-      flash('Жарнама жарыяланды');
-
-      return;
-
-    }
-
-
-
     const now=Date.now();
 
-
-
-    if(item._collection==='vip_requests'){
-
-      const requestRef=doc(db,'vip_requests',item.id);
-
-      const snap=await getDoc(requestRef);
-
-      const req=snap.exists()?snap.data():item;
-
-      const targetId=req.adId||req.targetAdId||req.adDocId||req.vipAdId||req.bannerId||req.sourceAdId||item._linkedAdId;
-
-      if(!targetId)throw new Error('Жарнаманын ID табылган жок');
-
-
-
-      const daysN=Math.max(0,Math.trunc(Number(req.requestedDays||req.vipDays||req.durationDays||req.days||0)));
-
-      if(daysN<=0)throw new Error('Узартуу мөөнөтү туура эмес');
-
-      const added=daysN*24*60*60*1000;
-
-
-
-      if(req.requestType==='normal_ad_promotion'||req.sourceCollection==='ads'){
-
-        const adRef=doc(db,'ads',targetId);
-
-        const adSnap=await getDoc(adRef);
-
-        if(!adSnap.exists())throw new Error('Жарнама табылган жок');
-
-        const adData=adSnap.data();
-
-        const category=req.categoryKey||adData.categoryKey||adData.category||'other';
-
-
-
-        if(req.requestedPinned){
-
-          const occupied=ads.filter(x=>x.id!==targetId&&x.promotionStatus==='active'&&x.isPinned===true&&(x.categoryKey||x.category||'other')===category&&toMs(x.vipUntil)>now).length;
-
-          if(occupied>=3)throw new Error('Бул категорияда VIP TOP үчүн 3 орун толгон');
-
-        }
-
-
-
-        // Так эреже: учурдагы VIP мөөнөтү бүтө элек болсо ошого,
-
-        // бүтүп калса бүгүнкү убакытка requestedDays толугу менен кошулат.
-
-        const currentVipUntil=toMs(adData.vipUntil);
-
-        const vipExpiry=Math.max(currentVipUntil,now)+added;
-
-
-
-        // VIP сатып алынган күн жарнаманын өз мөөнөтүнө да толугу менен кошулат.
-
-        const currentAdExpiry=toMs(adData.expiresAt);
-
-        const adExpiry=Math.max(currentAdExpiry,now)+added;
-
-
-
-        await setDoc(adRef,{
-
-          promotionStatus:'active',
-
-          isPromoted:true,
-
-          isPinned:Boolean(req.requestedPinned),
-
-          promotionType:req.requestedPinned?'pinned':'rotating',
-
-          promotionStartedAt:adData.promotionStartedAt||now,
-
-          vipUntil:vipExpiry,
-
-          expiresAt:adExpiry,
-
-          updatedAt:now
-
-        },{merge:true});
-
-
-
-        // Уруксат берилгенде чек мындан ары кереги жок — ImgBB cleanup.
-
-        await cleanupOrQueue({
-
-          deleteUrl:receiptDeleteUrlOf(req),
-
-          kind:'receipt',
-
-          sourceId:item.id,
-
-          adId:targetId
-
-        });
-
-        await deleteDoc(requestRef);
-
-        await writeLog(req.requestedPinned?'Закрепленный VIP узартылды':'VIP жарнама узартылды',`${titleOf(item)} · +${daysN} күн`);
-
-        flash(`Мөөнөт +${daysN} күнгө узартылды`);
-
-        return;
-
-      }
-
-
-
-      // VIP баннер: дал ошол requestedDays expiresAt'ка кошулат.
-
-      const vipRef=doc(db,'vip_ads',targetId);
-
-      const vipSnap=await getDoc(vipRef);
-
-      if(!vipSnap.exists())throw new Error('VIP баннер табылган жок');
-
-      const source=vipSnap.data();
-
-      const currentExpiry=toMs(source.expiresAt);
-
-      const expiry=Math.max(currentExpiry,now)+added;
-
-
-
-      await setDoc(vipRef,{
-
-        status:'active',
-
-        isVip:true,
-
-        expiresAt:expiry,
-
-        vipDays:Math.max(0,Number(source.vipDays||0))+daysN,
-
-        updatedAt:now
-
-      },{merge:true});
-
-
-
-      // Уруксат берилгенде VIP баннердин төлөм чегин тазалоо.
-
-      await cleanupOrQueue({
-
-        deleteUrl:receiptDeleteUrlOf(req),
-
-        kind:'receipt',
-
-        sourceId:item.id,
-
-        adId:targetId
-
-      });
-
-      await deleteDoc(requestRef);
-
-      await writeLog('VIP баннер узартылды',`${titleOf(item)} · +${daysN} күн`);
-
-      flash(`Мөөнөт +${daysN} күнгө узартылды`);
-
+    // 1) Кадимки жарнама
+    if(item._collection==='ads'){
+      await updateDoc(doc(db,'ads',item.id),{status:'active',approvedAt:now,updatedAt:now});
+      await safe('log',()=>writeLog('Жарнама кабыл алынды',titleOf(item)));
+      flash('Жарнама жарыяланды');
       return;
-
     }
 
-
-
+    // 2) Жаңы VIP баннер (мобилдик "Жарыя берүү → VIP" аркылуу келет)
     if(item._collection==='vip_ads'){
-
       const vipRef=doc(db,'vip_ads',item.id);
-
       const vipSnap=await getDoc(vipRef);
+      if(!vipSnap.exists())throw new Error('VIP баннер табылган жок (өчүрүлгөн болушу мүмкүн)');
+      const source=vipSnap.data();
+      const daysN=requestDays(source)||requestDays(item);
+      if(daysN<=0)throw new Error('VIP баннердин күн саны (vipDays) көрсөтүлгөн эмес');
 
-      const source=vipSnap.exists()?vipSnap.data():item;
-
-      const daysN=Math.max(0,Math.trunc(Number(item.requestedDays||item.vipDays||item.durationDays||item.days||0)));
-
-      if(daysN<=0)throw new Error('VIP баннердин мөөнөтү көрсөтүлгөн эмес');
-
-      const expiry=Math.max(toMs(source.expiresAt),now)+daysN*24*60*60*1000;
-
-
-
-      // Жаңы VIP баннерге уруксат берилгенде төлөм чегин тазалоо.
-
-      await cleanupOrQueue({
-
-        deleteUrl:receiptDeleteUrlOf(source),
-
-        kind:'receipt',
-
-        sourceId:item.id,
-
-        adId:item.id
-
-      });
-
-
-
-      await setDoc(vipRef,{
-
+      // Убакыт бекитилген учурдан башталат (күтүп турган күндөр күйүп кетпейт).
+      const expiry=Math.max(toMs(source.expiresAt),now)+daysN*DAY_MS;
+      await updateDoc(vipRef,{
         status:'active',
-
         isVip:true,
-
         expiresAt:expiry,
-
-        vipDays:Math.max(0,Number(source.vipDays||0))+daysN,
-
-        paymentReceiptImage:null,
-
-        paymentReceiptDeleteUrl:null,
-
-        updatedAt:now
-
-      },{merge:true});
-
-      await writeLog('VIP баннер кабыл алынды',`${titleOf(item)} · +${daysN} күн`);
-
-      flash(`Мөөнөт +${daysN} күнгө узартылды`);
-
+        approvedAt:now,
+        updatedAt:now,
+      });
+      await safe('log',()=>writeLog('VIP баннер кабыл алынды',`${titleOf(item)} · ${daysN} күн`));
+      flash(`VIP баннер ${daysN} күнгө жарыяланды`);
       return;
-
     }
 
+    // 3) Узартуу / VIP'ке көтөрүү сурамы (Профиль → "VIP кылуу/узартуу")
+    if(item._collection==='vip_requests'){
+      const requestRef=doc(db,'vip_requests',item.id);
+      const snap=await getDoc(requestRef);
+      if(!snap.exists())throw new Error('Сурам табылган жок (мурда каралган болушу мүмкүн)');
+      const req=snap.data();
+      const targetId=req.adId||req.targetAdId||req.adDocId||req.vipAdId||req.bannerId||req.sourceAdId||item._linkedAdId;
+      if(!targetId)throw new Error('Сурамда жарнаманын ID жок');
+      const daysN=requestDays(req);
+      if(daysN<=0)throw new Error('Узартуу мөөнөтү туура эмес');
+      const added=daysN*DAY_MS;
+      const isNormalAd=req.requestType==='normal_ad_promotion'||req.sourceCollection==='ads';
+
+      const batch=writeBatch(db);
+      if(isNormalAd){
+        const adRef=doc(db,'ads',targetId);
+        const adSnap=await getDoc(adRef);
+        if(!adSnap.exists())throw new Error('Жарнама табылган жок (мөөнөтү бүтүп өчүп калган болушу мүмкүн)');
+        const adData=adSnap.data();
+        const category=req.categoryKey||adData.categoryKey||adData.category||'other';
+        if(req.requestedPinned){
+          const occupied=ads.filter(x=>x.id!==targetId&&x.promotionStatus==='active'&&x.isPinned===true&&(x.categoryKey||x.category||'other')===category&&toMs(x.vipUntil)>now).length;
+          if(occupied>=3)throw new Error('Бул категорияда VIP TOP үчүн 3 орун толгон');
+        }
+        batch.update(adRef,{
+          promotionStatus:'active',
+          isPromoted:true,
+          isPinned:Boolean(req.requestedPinned),
+          promotionType:req.requestedPinned?'pinned':'rotating',
+          promotionStartedAt:adData.promotionStartedAt||now,
+          vipUntil:Math.max(toMs(adData.vipUntil),now)+added,
+          expiresAt:Math.max(toMs(adData.expiresAt),now)+added,
+          updatedAt:now,
+        });
+      }else{
+        const vipRef=doc(db,'vip_ads',targetId);
+        const vipSnap=await getDoc(vipRef);
+        if(!vipSnap.exists())throw new Error('VIP баннер табылган жок (мөөнөтү бүтүп өчүп калган болушу мүмкүн)');
+        const source=vipSnap.data();
+        batch.update(vipRef,{
+          status:'active',
+          isVip:true,
+          expiresAt:Math.max(toMs(source.expiresAt),now)+added,
+          vipDays:Math.max(0,Number(source.vipDays||0))+daysN,
+          updatedAt:now,
+        });
+      }
+      // Жарнаманы узартуу жана сурамды жабуу — бир эле учурда (бирөө өтүп, экинчиси калбайт).
+      batch.delete(requestRef);
+      await batch.commit();
+
+      const label=isNormalAd?(req.requestedPinned?'Закрепленный VIP берилди':'VIP жарнама берилди'):'VIP баннер узартылды';
+      await safe('log',()=>writeLog(label,`${titleOf(item)} · +${daysN} күн`));
+      flash(`${label}: +${daysN} күн`);
+      return;
+    }
+
+    throw new Error(`Белгисиз түр: ${item._collection}`);
   }catch(e){
-
-    flash(`Ката: ${e.message}`);
-
+    console.error('Approve error:',e);
+    flash(`Ката: ${explainError(e)}`);
+  }finally{
+    setBusyId(null);
   }
-
 };
 
 const reject=item=>setDeleteTarget(item);
 
 const confirmDelete=async()=>{
-
   const item=deleteTarget;
-
   if(!item)return;
-
+  setDeleteTarget(null);
   try{
-
     if(item._collection==='vip_requests'){
-
-      // VIP/узартуу суранычы четке кагылса: негизги жарнамага тийбейбиз,
-
-      // туура эмес/керексиз төлөм чегин гана ImgBB cleanup'ка жөнөтөбүз.
-
-      await cleanupOrQueue({
-
-        deleteUrl:receiptDeleteUrlOf(item),
-
-        kind:'receipt',
-
-        sourceId:item.id,
-
-        adId:item.adId||item.targetAdId||item._linkedAdId||null
-
-      });
-
+      // Сурам гана өчөт, негизги жарнамага тийбейбиз. Чек ImgBB'ден 7 күндө өзү өчөт.
       await deleteDoc(doc(db,'vip_requests',item.id));
-
-      await writeLog('VIP суранычы четке кагылды',titleOf(item));
-
-      setDeleteTarget(null);
-
-      flash('Сурам өчүрүлдү. Чек ImgBB\'ден 7 күн ичинде автоматтык өчөт');
-
+      await safe('log',()=>writeLog('VIP суранычы четке кагылды',titleOf(item)));
+      flash('Сурам четке кагылды');
       return;
-
     }
-
-
-
-    // Жарнаманын өзү өчүрүлсө: негизги сүрөттөрү да ImgBB cleanup'ка кетет.
-
-    // delete_url'дары add.tsx тарабынан imageDeleteUrls талаасында сакталат.
-
-    await cleanupMany({
-
-      deleteUrls:deleteUrlsOf(item),
-
-      kind:'ad_image',
-
-      sourceId:item.id,
-
-      adId:item.id
-
-    });
-
-
-
-    // VIP баннердин өзүндө төлөм чеги калып калса аны да тазалайбыз.
-
-    await cleanupOrQueue({
-
-      deleteUrl:receiptDeleteUrlOf(item),
-
-      kind:'receipt',
-
-      sourceId:item.id,
-
-      adId:item.id
-
-    });
-
-
-
-    await deleteDoc(doc(db,item._collection,item.id));
-
-    await writeLog('Жарнама толук өчүрүлдү',titleOf(item));
-
-    setDeleteTarget(null);
-
-    flash('Жарнама өчүрүлдү. Сүрөт ImgBB\'ден 90 күндүк мөөнөтү бүткөндө автоматтык өчөт');
-
+    await deleteAdCompletely(item._collection,item.id);
+    await safe('log',()=>writeLog('Жарнама толук өчүрүлдү',titleOf(item)));
+    flash('Жарнама толук өчүрүлдү');
   }catch(e){
-
-    setDeleteTarget(null);
-
-    flash(`Ката: ${e.message}`);
-
+    console.error('Delete error:',e);
+    flash(`Ката: ${explainError(e)}`);
   }
-
 };
 
-const block=async()=>{try{const blockedUntil=Date.now()+Number(days)*86400000;await setDoc(doc(db,'users',blockTarget.id),{status:'blocked',blockedUntil,blockReason:reason,warningCount:increment(1),updatedAt:serverTimestamp()},{merge:true});setUsers(prev=>prev.map(u=>u.id===blockTarget.id?{...u,status:'blocked',blockedUntil,blockReason:reason,warningCount:Number(u.warningCount||0)+1}:u));setBlockTarget(null);flash('Колдонуучу блоктолду')}catch(e){flash(`Ката: ${e.message}`)}};const unblock=async u=>{try{await setDoc(doc(db,'users',u.id),{status:'active',blockedUntil:null,blockReason:null,updatedAt:serverTimestamp()},{merge:true});setUsers(prev=>prev.map(x=>x.id===u.id?{...x,status:'active',blockedUntil:null,blockReason:null}:x));await writeLog('Колдонуучу блоктон чыгарылды',u.displayName||u.name||u.email||u.id);flash('Колдонуучу блоктон чыгарылды')}catch(e){flash(`Ката: ${e.message}`)}};
+const block=async()=>{try{const blockedUntil=Date.now()+Number(days)*86400000;await setDoc(doc(db,'users',blockTarget.id),{status:'blocked',blockedUntil,blockReason:reason,warningCount:increment(1),updatedAt:serverTimestamp()},{merge:true});setUsers(prev=>prev.map(u=>u.id===blockTarget.id?{...u,status:'blocked',blockedUntil,blockReason:reason,warningCount:Number(u.warningCount||0)+1}:u));await safe('log',()=>writeLog('Колдонуучу блоктолду',`${blockTarget.displayName||blockTarget.name||blockTarget.email||blockTarget.id} · ${days} күн`));setBlockTarget(null);flash('Колдонуучу блоктолду')}catch(e){flash(`Ката: ${explainError(e)}`)}};const unblock=async u=>{try{await setDoc(doc(db,'users',u.id),{status:'active',blockedUntil:null,blockReason:null,updatedAt:serverTimestamp()},{merge:true});setUsers(prev=>prev.map(x=>x.id===u.id?{...x,status:'active',blockedUntil:null,blockReason:null}:x));await safe('log',()=>writeLog('Колдонуучу блоктон чыгарылды',u.displayName||u.name||u.email||u.id));flash('Колдонуучу блоктон чыгарылды')}catch(e){flash(`Ката: ${explainError(e)}`)}};
+
+// Cloud Function иштебесе (Spark тарифинде функциялар жок) — Firestore'догу маалыматын
+// панелдин өзү өчүрөт. Firebase Auth аккаунту гана калат (аны Console'дон өчүрүү керек).
+const deleteUserDataFromClient=async uid=>{
+  for(const name of ['ads','vip_ads']){
+    const snap=await getDocs(query(collection(db,name),where('userId','==',uid)));
+    for(const d of snap.docs)await deleteAdCompletely(name,d.id);
+  }
+  const reqs=await getDocs(query(collection(db,'vip_requests'),where('userId','==',uid)));
+  await Promise.all(reqs.docs.map(d=>deleteDoc(d.ref)));
+  const favs=await safe('favs',()=>getDocs(collection(db,'users',uid,'favorites')));
+  if(favs)await Promise.all(favs.docs.map(d=>deleteDoc(d.ref).catch(()=>{})));
+  await deleteDoc(doc(db,'users',uid));
+};
 
 const confirmUserDelete=async()=>{
-
   const u=userDeleteTarget;
-
   if(!u)return;
-
+  setUserDeleteTarget(null);
+  const name=u.displayName||u.name||u.email||u.id;
   try{
-
-    // Firebase Authentication + Firestore жана колдонуучуга тиешелүү маалыматтарды
-
-    // privileged Cloud Function аркылуу сервер тараптан толук өчүрөбүз.
-
     const deleteUserCompletely=httpsCallable(functions,'adminDeleteUserCompletely');
-
-    const result=await deleteUserCompletely({uid:u.id});
-
-    await writeLog(
-
-      'Колдонуучу толук өчүрүлдү',
-
-      `${u.displayName||u.name||u.email||u.id} · ${result?.data?.deletedAuth?'Auth өчтү':'Auth жок/өчүрүлгөн'}`
-
-    );
-
-    setUserDeleteTarget(null);
-
+    await deleteUserCompletely({uid:u.id});
+    setUsers(prev=>prev.filter(x=>x.id!==u.id));
+    await safe('log',()=>writeLog('Колдонуучу толук өчүрүлдү',name));
     flash('Аккаунт Firebase Auth жана Firestore маалыматтары менен толук өчүрүлдү');
-
-  }catch(e){
-
-    setUserDeleteTarget(null);
-
-    flash(`Колдонуучуну толук өчүрүүдө ката: ${e.message}`);
-
+  }catch(fnError){
+    const code=fnError?.code||'';
+    // Функция деплой болбосо: functions/not-found, internal же unavailable келет.
+    if(!/not-found|internal|unavailable|unimplemented/.test(code)){flash(`Ката: ${explainError(fnError)}`);return}
+    try{
+      await deleteUserDataFromClient(u.id);
+      setUsers(prev=>prev.filter(x=>x.id!==u.id));
+      await safe('log',()=>writeLog('Колдонуучунун маалыматтары өчүрүлдү',name));
+      flash('Жарнамалары жана профили өчүрүлдү. Auth аккаунтун Firebase Console\'дон өчүрүңүз.');
+    }catch(e){flash(`Колдонуучуну өчүрүүдө ката: ${explainError(e)}`)}
   }
-
 };
 
 return <div className="app">
@@ -814,7 +523,7 @@ return <div className="app">
 
         <div className="avatar"><UserRound/></div><div><b>Администратор</b><span>{authUser?.email}</span></div>
 
-        <button className="logout-mini" title="Чыгуу" aria-label="Аккаунттан чыгуу" onClick={()=>signOut(auth)}><LogOut/></button></div></aside><section className="workspace"><div className="topbar"><div className="mobile-brand"><Logo small/><div><b>Админ-панель</b><span>Токтогул Базар</span></div></div><label className="top-search"><Search/><input placeholder="Жарнама же колдонуучу издөө" value={globalSearch} onChange={e=>setGlobalSearch(e.target.value)} onFocus={()=>page==='dashboard'&&setPage('ads')}/></label><div className="top-actions"><button className="icon" title={notificationPermission==='granted'?'Текшерүүдөгү жарыялар':'Уведомлениени күйгүзүү'} onClick={()=>notificationPermission==='granted'?setPage('ads'):enableNotifications()}><Bell/>{pending.length>0&&<i/>}</button><button className="avatar avatar-button" title="Жөндөөлөр" onClick={()=>setPage('settings')}><UserRound/></button><button className="mobile-header-logout mobile-header-settings" title="Жөндөөлөр" aria-label="Жөндөөлөр" onClick={()=>setPage('settings')}><Settings/></button></div></div><main>{error&&<div className="error firebase-error"><AlertTriangle/>{error}</div>}{page==='dashboard'&&<Dashboard users={users} ads={ads} vipAds={vipAds} pending={pending} logs={sortedLogs} setPage={setPage}/>} {page==='ads'&&<AdsPage pending={pending} normal={normal} vip={vip} approve={approve} reject={reject} globalSearch={globalSearch}/>} {page==='users'&&<UsersPage users={users} onBlock={setBlockTarget} onUnblock={unblock} onDelete={setUserDeleteTarget} globalSearch={globalSearch}/>} {page==='violations'&&<LogsPage title="Эреже бузуулар" logs={reports.length?reports:sortedLogs.filter(l=>/блок|өчүр|эреже/i.test(`${l.action} ${l.details}`))}/>} {page==='logs'&&<LogsPage logs={sortedLogs}/>} {page==='settings'&&<><header className="page-title"><div><h1>Жөндөөлөр</h1><p className="subtitle">Админ аккаунту жана система</p></div></header><div className="settings-grid"><div className="settings-card"><ShieldCheck/><div><h3>Firebase байланыш</h3><p>reklamakg-73685</p><span>Firestore менен реалдуу убакытта байланышкан.</span></div></div><div className="settings-card"><UserRound/><div><h3>Администратор</h3><p>{authUser?.email}</p><span>Жөндөөлөр компьютерде сол менюдан жана профиль иконкасынан ачылат.</span></div></div><div className="settings-card cleanup-card"><Clock3/><div><h3>Тарыхты тазалоо</h3><p>{logs.length} жазуу</p><span>Администратордун аракеттер тарыхын толугу менен өчүрөт.</span><button className="cleanup-button" onClick={clearHistory}><Trash2/>Тарыхты толук тазалоо</button></div></div><div className="settings-card cleanup-card danger-cleanup"><AlertTriangle/><div><h3>Эреже бузууларды тазалоо</h3><p>{reports.length} жазуу</p><span>Эреже бузуу боюнча бардык жазууларды толугу менен өчүрөт.</span><button className="cleanup-button danger" onClick={clearViolations}><Trash2/>Эреже бузууларды толук тазалоо</button></div></div><div className="settings-card logout-settings-card"><LogOut/><div><h3>Аккаунттан чыгуу</h3><p>{authUser?.email}</p><span>Админ аккаунтунан коопсуз чыгуу.</span><button className="settings-logout-button" onClick={()=>signOut(auth)}><LogOut/>Аккаунттан чыгуу</button></div></div></div></>}</main></section><nav className="bottom-nav">{pages.filter(([id])=>id!=='settings').map(([id,label,Icon])=><button key={id} className={page===id?'active':''} onClick={()=>{setPage(id);setGlobalSearch('')}}><Icon/><span>{id==='logs'?'Тарых':label}</span>{id==='ads'&&pending.length>0&&<em>{pending.length}</em>}</button>)}</nav>{notice&&<div className="toast">{notice}</div>}{clearTarget&&<ConfirmModal
+        <button className="logout-mini" title="Чыгуу" aria-label="Аккаунттан чыгуу" onClick={()=>signOut(auth)}><LogOut/></button></div></aside><section className="workspace"><div className="topbar"><div className="mobile-brand"><Logo small/><div><b>Админ-панель</b><span>Токтогул Базар</span></div></div><label className="top-search"><Search/><input placeholder="Жарнама же колдонуучу издөө" value={globalSearch} onChange={e=>setGlobalSearch(e.target.value)} onFocus={()=>page==='dashboard'&&setPage('ads')}/></label><div className="top-actions"><button className="icon" title={notificationPermission==='granted'?'Текшерүүдөгү жарыялар':'Уведомлениени күйгүзүү'} onClick={()=>notificationPermission==='granted'?setPage('ads'):enableNotifications()}><Bell/>{pending.length>0&&<i/>}</button><button className="avatar avatar-button" title="Жөндөөлөр" onClick={()=>setPage('settings')}><UserRound/></button><button className="mobile-header-logout mobile-header-settings" title="Жөндөөлөр" aria-label="Жөндөөлөр" onClick={()=>setPage('settings')}><Settings/></button></div></div><main>{error&&<div className="error firebase-error"><AlertTriangle/>{error}</div>}{page==='dashboard'&&<Dashboard users={users} ads={ads} vipAds={vipAds} pending={pending} logs={sortedLogs} setPage={setPage}/>} {page==='ads'&&<AdsPage pending={pending} normal={normal} vip={vip} approve={approve} reject={reject} busyId={busyId} globalSearch={globalSearch}/>} {page==='users'&&<UsersPage users={users} onBlock={setBlockTarget} onUnblock={unblock} onDelete={setUserDeleteTarget} globalSearch={globalSearch}/>} {page==='violations'&&<LogsPage title="Эреже бузуулар" logs={reports.length?reports:sortedLogs.filter(l=>/блок|өчүр|эреже/i.test(`${l.action} ${l.details}`))}/>} {page==='logs'&&<LogsPage logs={sortedLogs}/>} {page==='settings'&&<><header className="page-title"><div><h1>Жөндөөлөр</h1><p className="subtitle">Админ аккаунту жана система</p></div></header><div className="settings-grid"><div className="settings-card"><ShieldCheck/><div><h3>Firebase байланыш</h3><p>reklamakg-73685</p><span>Firestore менен реалдуу убакытта байланышкан.</span></div></div><div className="settings-card"><UserRound/><div><h3>Администратор</h3><p>{authUser?.email}</p><span>Жөндөөлөр компьютерде сол менюдан жана профиль иконкасынан ачылат.</span></div></div><div className="settings-card cleanup-card"><Clock3/><div><h3>Тарыхты тазалоо</h3><p>{logs.length} жазуу</p><span>Администратордун аракеттер тарыхын толугу менен өчүрөт.</span><button className="cleanup-button" onClick={clearHistory}><Trash2/>Тарыхты толук тазалоо</button></div></div><div className="settings-card cleanup-card danger-cleanup"><AlertTriangle/><div><h3>Эреже бузууларды тазалоо</h3><p>{reports.length} жазуу</p><span>Эреже бузуу боюнча бардык жазууларды толугу менен өчүрөт.</span><button className="cleanup-button danger" onClick={clearViolations}><Trash2/>Эреже бузууларды толук тазалоо</button></div></div><div className="settings-card logout-settings-card"><LogOut/><div><h3>Аккаунттан чыгуу</h3><p>{authUser?.email}</p><span>Админ аккаунтунан коопсуз чыгуу.</span><button className="settings-logout-button" onClick={()=>signOut(auth)}><LogOut/>Аккаунттан чыгуу</button></div></div></div></>}</main></section><nav className="bottom-nav">{pages.filter(([id])=>id!=='settings').map(([id,label,Icon])=><button key={id} className={page===id?'active':''} onClick={()=>{setPage(id);setGlobalSearch('')}}><Icon/><span>{id==='logs'?'Тарых':label}</span>{id==='ads'&&pending.length>0&&<em>{pending.length}</em>}</button>)}</nav>{notice&&<div className="toast">{notice}</div>}{clearTarget&&<ConfirmModal
 
   title={clearTarget==='history'?'Тарыхты толук тазалайсызбы?':'Эреже бузууларды толук тазалайсызбы?'}
 
