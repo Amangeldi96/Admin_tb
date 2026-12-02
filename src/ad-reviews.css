@@ -31,3 +31,19 @@
 .reviews-list .reviews-empty { border: 0; }
 .reviews-more { margin: 12px; }
 @media (max-width: 620px) { .reviews-controls { grid-template-columns: 1fr; } }
+
+.review-ad-picker { position: relative; }
+.review-picker-trigger { display: flex; width: 100%; min-height: 44px; align-items: center; justify-content: space-between; gap: 10px; padding: 9px 12px; border: 1px solid #ded5e8; border-radius: 10px; background: #faf8fc; color: #23192e; font: inherit; cursor: pointer; text-align: left; }
+.review-picker-trigger span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.review-picker-trigger svg { flex-shrink: 0; color: #792bce; }
+.review-picker-trigger[aria-expanded="true"] { border-color: #792bce; }
+.review-picker-panel { position: absolute; z-index: 10; top: calc(100% + 6px); width: 100%; min-width: 0; padding: 8px; border: 1px solid #e7dbf2; border-radius: 12px; background: #fff; box-shadow: 0 10px 26px #29173e24; }
+.review-picker-search { position: relative; display: block; margin-bottom: 6px; }
+.review-picker-search svg { position: absolute; left: 11px; top: 14px; color: #792bce; pointer-events: none; }
+.review-picker-search input { padding-left: 34px; }
+.review-picker-list { display: grid; gap: 3px; max-height: min(260px, 40vh); overflow-y: auto; overscroll-behavior: contain; }
+.review-picker-list button { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 40px; padding: 8px; border: 0; border-radius: 7px; background: #fff; color: #30253a; text-align: left; font: inherit; cursor: pointer; }
+.review-picker-list button span { overflow-wrap: anywhere; }
+.review-picker-list button svg { flex-shrink: 0; }
+.review-picker-list button:hover, .review-picker-list button[aria-pressed="true"] { background: #f2e9fb; color: #66249e; }
+.review-picker-list p { margin: 8px; color: #706579; }

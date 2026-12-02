@@ -1,6 +1,6 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { collection, doc, getDocs, limit, onSnapshot, orderBy, query, runTransaction } from 'firebase/firestore';
-import { MessageSquare, Star, Trash2 } from 'lucide-react';
+import { Check, ChevronDown, MessageSquare, Search, Star, Trash2 } from 'lucide-react';
 import { db } from './firebase';
 import './ad-reviews.css';
 
@@ -14,6 +14,9 @@ const mapReviews = (snapshot, adId) =>
 export default function AdReviews({ ads, ConfirmModal }) {
   const [selectedAd, setSelectedAd] = useState('');
   const [search, setSearch] = useState('');
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const [pickerSearch, setPickerSearch] = useState('');
+  const pickerRef = useRef(null);
   const [pageSize, setPageSize] = useState(PAGE_SIZE);
   const [loaded, setLoaded] = useState(null);
   const [confirm, setConfirm] = useState(null);
@@ -94,6 +97,37 @@ export default function AdReviews({ ads, ConfirmModal }) {
     }
   };
 
+  useEffect(() => {
+    if (!pickerOpen) return;
+    const clickOutside = (event) => {
+      if (!pickerRef.current?.contains(event.target)) setPickerOpen(false);
+    };
+    const closeOnEscape = (event) => {
+      if (event.key === 'Escape') {
+        setPickerOpen(false);
+        pickerRef.current?.querySelector('button')?.focus();
+      }
+    };
+    document.addEventListener('pointerdown', clickOutside);
+    document.addEventListener('keydown', closeOnEscape);
+    return () => {
+      document.removeEventListener('pointerdown', clickOutside);
+      document.removeEventListener('keydown', closeOnEscape);
+    };
+  }, [pickerOpen]);
+
+  const chooseAd = (id) => {
+    setSelectedAd(id);
+    setPageSize(PAGE_SIZE);
+    setMessage('');
+    setSearch('');
+    setPickerOpen(false);
+    pickerRef.current?.querySelector('button')?.focus();
+  };
+
+  const matchingAds = pickerOpen ? ads.filter((ad) =>
+    adNames.get(ad.id).toLowerCase().includes(pickerSearch.trim().toLowerCase())) : [];
+
   const searchTerm = search.trim().toLowerCase();
   const visibleReviews = items?.filter((review) =>
     [review.userName, review.text, adNames.get(review.adId)].some((value) => String(value ?? '').toLowerCase().includes(searchTerm)));
@@ -105,18 +139,37 @@ export default function AdReviews({ ads, ConfirmModal }) {
       </header>
       <div className="reviews-selector">
         <div className="reviews-controls">
-          <label className="reviews-control">
-            Жарнама
-            <select value={selectedAd} onChange={(event) => {
-              setSelectedAd(event.target.value);
-              setPageSize(PAGE_SIZE);
-              setMessage('');
-              setSearch('');
-            }}>
-              <option value="">Бардык жарнамалар</option>
-              {ads.map((ad) => <option key={ad.id} value={ad.id}>{ad.title || ad.name || ad.id}</option>)}
-            </select>
-          </label>
+          <div className="reviews-control">
+            <span id="reviews-ad-label">Жарнама</span>
+            <div className="review-ad-picker" ref={pickerRef}>
+              <button type="button" className="review-picker-trigger" aria-labelledby="reviews-ad-label reviews-ad-value"
+                aria-expanded={pickerOpen} aria-controls="review-ad-options"
+                onClick={() => { setPickerSearch(''); setPickerOpen((open) => !open); }}>
+                <span id="reviews-ad-value">{adNames.get(selectedAd) || 'Бардык жарнамалар'}</span>
+                <ChevronDown size={17} aria-hidden="true" />
+              </button>
+              {pickerOpen && (
+                <div id="review-ad-options" className="review-picker-panel">
+                  <label className="review-picker-search">
+                    <Search size={16} aria-hidden="true"/>
+                    <input autoFocus type="search" value={pickerSearch} placeholder="Жарнаманы издөө"
+                      aria-label="Жарнаманы издөө" onChange={(event) => setPickerSearch(event.target.value)} />
+                  </label>
+                  <div className="review-picker-list">
+                    <button type="button" aria-pressed={!selectedAd} onClick={() => chooseAd('')}>
+                      <span>Бардык жарнамалар</span>{!selectedAd && <Check size={16} aria-hidden="true" />}
+                    </button>
+                    {matchingAds.map((ad) => (
+                      <button type="button" key={ad.id} aria-pressed={selectedAd === ad.id} onClick={() => chooseAd(ad.id)}>
+                        <span>{adNames.get(ad.id)}</span>{selectedAd === ad.id && <Check size={16} aria-hidden="true" />}
+                      </button>
+                    ))}
+                    {!matchingAds.length && <p>Жарнама табылган жок.</p>}
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>
           <label className="reviews-control">
             Пикир издөө
             <input type="search" placeholder="Автор же пикирдин тексти" value={search}
