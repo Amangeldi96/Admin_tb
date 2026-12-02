@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react';
-import { httpsCallable } from 'firebase/functions';
-import { functions } from './firebase';
+import { doc, getDoc, setDoc } from 'firebase/firestore';
+import { db } from './firebase';
 
-const adPricing = httpsCallable(functions, 'adPricing');
+const pricingRef = doc(db, 'settings', 'adPricing');
+const defaults = { extension: 25, vip: 50, banner: 50 };
 const fields = [
   ['extension', 'Кадимки жарыяны узартуу'],
   ['vip', 'Жарыяны VIP кылуу'],
@@ -17,8 +18,8 @@ export default function AdPricing() {
 
   useEffect(() => {
     let active = true;
-    adPricing({}).then(({ data }) => {
-      if (active) { setPrices(data); setStatus(''); }
+    getDoc(pricingRef).then((snapshot) => {
+      if (active) { setPrices({ ...defaults, ...snapshot.data() }); setStatus(''); }
     }).catch(() => {
       if (active) setStatus('Бааларды жүктөй албадык.');
     });
@@ -32,8 +33,12 @@ export default function AdPricing() {
     setStatus('');
     try {
       const values = Object.fromEntries(fields.map(([key]) => [key, Number(prices[key])]));
-      const { data } = await adPricing({ prices: values });
-      setPrices(data);
+      if (Object.values(values).some((value) => !Number.isSafeInteger(value) || value < 1)) {
+        setStatus('Үч бааны тең оң бүтүн сан менен жазыңыз.');
+        return;
+      }
+      await setDoc(pricingRef, values);
+      setPrices(values);
       setStatus('Баалар сакталды.');
     } catch (error) {
       setStatus(error.message || 'Бааларды сактай албадык.');
