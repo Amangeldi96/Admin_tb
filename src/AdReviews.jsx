@@ -1,10 +1,15 @@
 import { useEffect, useState } from 'react';
-import { collection, doc, limit, onSnapshot, orderBy, query, runTransaction } from 'firebase/firestore';
+import { collection, doc, getDocs, limit, onSnapshot, orderBy, query, runTransaction } from 'firebase/firestore';
 import { MessageSquare, Star, Trash2 } from 'lucide-react';
 import { db } from './firebase';
 import './ad-reviews.css';
 
 const PAGE_SIZE = 25;
+const reviewTime = (review) => review.createdAt?.toMillis?.() || Number(review.createdAt) || 0;
+const reviewQuery = (adId, size) =>
+  query(collection(db, 'ads', adId, 'reviews'), orderBy('createdAt', 'desc'), limit(size));
+const mapReviews = (snapshot, adId) =>
+  snapshot.docs.map((entry) => ({ ...entry.data(), adId, id: entry.id }));
 
 export default function AdReviews({ ads, ConfirmModal }) {
   const [selectedAd, setSelectedAd] = useState('');
@@ -15,21 +20,43 @@ export default function AdReviews({ ads, ConfirmModal }) {
   const [deleting, setDeleting] = useState(false);
   const [message, setMessage] = useState('');
   const items = loaded?.adId === selectedAd ? loaded.items : null;
+  const reviewedAdIds = JSON.stringify(ads.filter((ad) => Number(ad.reviewCount) > 0).map((ad) => ad.id).sort());
+  const adNames = new Map(ads.map((ad) => [ad.id, ad.title || ad.name || 'Жарнама']));
 
   useEffect(() => {
     if (!selectedAd) return;
-    const recent = query(
-      collection(db, 'ads', selectedAd, 'reviews'),
-      orderBy('createdAt', 'desc'),
-      limit(pageSize),
-    );
+    const recent = reviewQuery(selectedAd, pageSize);
     return onSnapshot(recent, (snapshot) => {
-      setLoaded({ adId: selectedAd, items: snapshot.docs.map((entry) => ({ ...entry.data(), id: entry.id })) });
+      setLoaded({ adId: selectedAd, items: mapReviews(snapshot, selectedAd) });
     }, () => {
       setLoaded({ adId: selectedAd, items: [] });
       setMessage('Пикирлерди жүктөй албадык.');
     });
   }, [pageSize, selectedAd]);
+
+  useEffect(() => {
+    if (selectedAd) return;
+    let active = true;
+    const loadRecentReviews = async () => {
+      const ids = JSON.parse(reviewedAdIds);
+      const results = [];
+      let failed = false;
+      for (let index = 0; index < ids.length && active; index += 8) {
+        const batch = await Promise.allSettled(ids.slice(index, index + 8).map(async (adId) =>
+          mapReviews(await getDocs(reviewQuery(adId, pageSize + 1)), adId)));
+        for (const result of batch) {
+          if (result.status === 'fulfilled') results.push(...result.value);
+          else failed = true;
+        }
+      }
+      if (!active) return;
+      results.sort((a, b) => reviewTime(b) - reviewTime(a));
+      setLoaded({ adId: '', items: results.slice(0, pageSize), hasMore: results.length > pageSize });
+      if (failed) setMessage('Айрым пикирлер жүктөлгөн жок.');
+    };
+    void loadRecentReviews();
+    return () => { active = false; };
+  }, [pageSize, reviewedAdIds, selectedAd]);
 
   const removeReview = async () => {
     if (!confirm || deleting) return;
@@ -54,6 +81,10 @@ export default function AdReviews({ ads, ConfirmModal }) {
         }
         transaction.delete(reviewRef);
       });
+      setLoaded((current) => current && ({
+        ...current,
+        items: current.items.filter((item) => item.adId !== confirm.adId || item.id !== confirm.review.id),
+      }));
       setConfirm(null);
       setMessage('Пикир өчүрүлдү.');
     } catch {
@@ -65,7 +96,7 @@ export default function AdReviews({ ads, ConfirmModal }) {
 
   const searchTerm = search.trim().toLowerCase();
   const visibleReviews = items?.filter((review) =>
-    [review.userName, review.text].some((value) => String(value ?? '').toLowerCase().includes(searchTerm)));
+    [review.userName, review.text, adNames.get(review.adId)].some((value) => String(value ?? '').toLowerCase().includes(searchTerm)));
 
   return (
     <>
@@ -82,21 +113,19 @@ export default function AdReviews({ ads, ConfirmModal }) {
               setMessage('');
               setSearch('');
             }}>
-              <option value="">Жарнама тандаңыз</option>
+              <option value="">Бардык жарнамалар</option>
               {ads.map((ad) => <option key={ad.id} value={ad.id}>{ad.title || ad.name || ad.id}</option>)}
             </select>
           </label>
           <label className="reviews-control">
             Пикир издөө
             <input type="search" placeholder="Автор же пикирдин тексти" value={search}
-              disabled={!selectedAd} onChange={(event) => setSearch(event.target.value)} />
+              onChange={(event) => setSearch(event.target.value)} />
           </label>
         </div>
       </div>
       {message && <p className="reviews-message" role="status">{message}</p>}
-      {!selectedAd ? (
-        <div className="reviews-empty"><MessageSquare size={24}/>Пикирлерди көрүү үчүн жарнама тандаңыз.</div>
-      ) : !visibleReviews ? (
+      {!visibleReviews ? (
         <div className="reviews-empty" role="status">Пикирлер жүктөлүүдө…</div>
       ) : (
         <div className="reviews-list">
@@ -104,28 +133,29 @@ export default function AdReviews({ ads, ConfirmModal }) {
             const author = review.userName || 'Колдонуучу';
             const reviewedAt = review.createdAt?.toDate?.();
             return (
-              <article key={review.id} className="review-card">
+              <article key={JSON.stringify([review.adId, review.id])} className="review-card">
                 <header className="review-card-header">
                   <div className="review-author">
                     <span className="review-avatar" aria-hidden="true">{author.slice(0, 1).toUpperCase()}</span>
                     <div>
                       <strong className="review-author-name">{author}</strong>
+                      <span className="review-ad-name">{adNames.get(review.adId) || 'Жарнама'}</span>
                       {reviewedAt && <time className="review-date" dateTime={reviewedAt.toISOString()}>{reviewedAt.toLocaleDateString('ky-KG')}</time>}
                     </div>
                   </div>
                   <span className="review-score"><Star size={14} fill="currentColor" aria-hidden="true"/>{review.rating} / 5</span>
                 </header>
                 <p>{review.text || 'Текст жазылган эмес'}</p>
-                <button type="button" className="review-delete" onClick={() => setConfirm({ adId: selectedAd, review })}>
+                <button type="button" className="review-delete" onClick={() => setConfirm({ adId: review.adId, review })}>
                   <Trash2 size={15} aria-hidden="true"/> Өчүрүү
                 </button>
               </article>
             );
           })}
           {visibleReviews.length === 0 && !message && (
-            <div className="reviews-empty"><MessageSquare size={24}/>{searchTerm ? 'Издөөгө дал келген пикир жок.' : 'Бул жарнамада пикир жок.'}</div>
+            <div className="reviews-empty"><MessageSquare size={24}/>{searchTerm ? 'Издөөгө дал келген пикир жок.' : (selectedAd ? 'Бул жарнамада пикир жок.' : 'Азырынча пикирлер жок.')}</div>
           )}
-          {items.length === pageSize && (
+          {(selectedAd ? items.length === pageSize : loaded.hasMore) && (
             <button className="primary reviews-more" onClick={() => setPageSize((previous) => previous + PAGE_SIZE)}>Дагы көрсөтүү</button>
           )}
         </div>

@@ -19,3 +19,15 @@
 .reviews-message { margin: 0 0 14px; }
 .reviews-more { justify-self: center; width: auto; }
 @media (max-width: 620px) { .reviews-controls { grid-template-columns: 1fr; } .reviews-selector, .review-card { padding: 14px; } }
+
+.reviews-selector { margin-bottom: 14px; padding: 12px 14px; border-radius: 12px; }
+.reviews-controls { grid-template-columns: minmax(180px, 320px) minmax(0, 1fr); }
+.reviews-list { gap: 0; background: #fff; border: 1px solid #eae4f0; border-radius: 14px; overflow: hidden; }
+.review-card { border: 0; border-bottom: 1px solid #f0ebf4; border-radius: 0; padding: 16px; }
+.review-card:last-child { border-bottom: 0; }
+.review-card p { margin: 10px 0 12px; }
+.review-ad-name { display: inline-block; margin: 3px 7px 0 0; color: #6b219f; font-size: 12px; overflow-wrap: anywhere; }
+.review-date { display: inline-block; }
+.reviews-list .reviews-empty { border: 0; }
+.reviews-more { margin: 12px; }
+@media (max-width: 620px) { .reviews-controls { grid-template-columns: 1fr; } }
