@@ -1,11 +1,14 @@
 import { useEffect, useState } from 'react';
 import { collection, doc, limit, onSnapshot, orderBy, query, runTransaction } from 'firebase/firestore';
+import { MessageSquare, Star, Trash2 } from 'lucide-react';
 import { db } from './firebase';
+import './ad-reviews.css';
 
 const PAGE_SIZE = 25;
 
 export default function AdReviews({ ads, ConfirmModal }) {
   const [selectedAd, setSelectedAd] = useState('');
+  const [search, setSearch] = useState('');
   const [pageSize, setPageSize] = useState(PAGE_SIZE);
   const [loaded, setLoaded] = useState(null);
   const [confirm, setConfirm] = useState(null);
@@ -60,40 +63,74 @@ export default function AdReviews({ ads, ConfirmModal }) {
     }
   };
 
+  const searchTerm = search.trim().toLowerCase();
+  const visibleReviews = items?.filter((review) =>
+    [review.userName, review.text].some((value) => String(value ?? '').toLowerCase().includes(searchTerm)));
+
   return (
     <>
-      <header className="page-title"><div><h1>Пикирлер</h1><p className="subtitle">Жарнамалардагы пикирлерди текшерүү</p></div></header>
-      <div className="toolbar">
-        <label style={{ display: 'grid', gap: 6 }}>
-          Жарнама тандаңыз
-          <select value={selectedAd} onChange={(event) => {
-            setSelectedAd(event.target.value);
-            setPageSize(PAGE_SIZE);
-            setMessage('');
-          }}>
-            <option value="">Жарнамалар</option>
-            {ads.map((ad) => <option key={ad.id} value={ad.id}>{ad.title || ad.name || ad.id}</option>)}
-          </select>
-        </label>
+      <header className="page-title">
+        <div><h1>Пикирлер</h1><p className="subtitle">Жарнамалардагы пикирлерди текшерүү</p></div>
+      </header>
+      <div className="reviews-selector">
+        <div className="reviews-controls">
+          <label className="reviews-control">
+            Жарнама
+            <select value={selectedAd} onChange={(event) => {
+              setSelectedAd(event.target.value);
+              setPageSize(PAGE_SIZE);
+              setMessage('');
+              setSearch('');
+            }}>
+              <option value="">Жарнама тандаңыз</option>
+              {ads.map((ad) => <option key={ad.id} value={ad.id}>{ad.title || ad.name || ad.id}</option>)}
+            </select>
+          </label>
+          <label className="reviews-control">
+            Пикир издөө
+            <input type="search" placeholder="Автор же пикирдин тексти" value={search}
+              disabled={!selectedAd} onChange={(event) => setSearch(event.target.value)} />
+          </label>
+        </div>
       </div>
-      {message && <p role="status">{message}</p>}
-      {selectedAd && (items ? (
-        <div className="ad-list">
-          {items.map((review) => (
-            <article key={review.id} className="ad-card" style={{ display: 'block', padding: 16 }}>
-              <div className="row"><strong>{review.userName || 'Колдонуучу'}</strong><span>{review.rating} / 5</span></div>
-              <p style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{review.text || 'Текст жазылган эмес'}</p>
-              <button className="cleanup-button danger" onClick={() => setConfirm({ adId: selectedAd, review })}>
-                Пикирди өчүрүү
-              </button>
-            </article>
-          ))}
-          {items.length === 0 && !message && <p>Бул жарнамада пикир жок.</p>}
+      {message && <p className="reviews-message" role="status">{message}</p>}
+      {!selectedAd ? (
+        <div className="reviews-empty"><MessageSquare size={24}/>Пикирлерди көрүү үчүн жарнама тандаңыз.</div>
+      ) : !visibleReviews ? (
+        <div className="reviews-empty" role="status">Пикирлер жүктөлүүдө…</div>
+      ) : (
+        <div className="reviews-list">
+          {visibleReviews.map((review) => {
+            const author = review.userName || 'Колдонуучу';
+            const reviewedAt = review.createdAt?.toDate?.();
+            return (
+              <article key={review.id} className="review-card">
+                <header className="review-card-header">
+                  <div className="review-author">
+                    <span className="review-avatar" aria-hidden="true">{author.slice(0, 1).toUpperCase()}</span>
+                    <div>
+                      <strong className="review-author-name">{author}</strong>
+                      {reviewedAt && <time className="review-date" dateTime={reviewedAt.toISOString()}>{reviewedAt.toLocaleDateString('ky-KG')}</time>}
+                    </div>
+                  </div>
+                  <span className="review-score"><Star size={14} fill="currentColor" aria-hidden="true"/>{review.rating} / 5</span>
+                </header>
+                <p>{review.text || 'Текст жазылган эмес'}</p>
+                <button type="button" className="review-delete" onClick={() => setConfirm({ adId: selectedAd, review })}>
+                  <Trash2 size={15} aria-hidden="true"/> Өчүрүү
+                </button>
+              </article>
+            );
+          })}
+          {visibleReviews.length === 0 && !message && (
+            <div className="reviews-empty"><MessageSquare size={24}/>{searchTerm ? 'Издөөгө дал келген пикир жок.' : 'Бул жарнамада пикир жок.'}</div>
+          )}
           {items.length === pageSize && (
-            <button className="primary" onClick={() => setPageSize((previous) => previous + PAGE_SIZE)}>Дагы көрсөтүү</button>
+            <button className="primary reviews-more" onClick={() => setPageSize((previous) => previous + PAGE_SIZE)}>Дагы көрсөтүү</button>
           )}
         </div>
-      ) : <p>Пикирлер жүктөлүүдө…</p>)}
+      )}
+
       {confirm && (
         <ConfirmModal
           title="Пикирди өчүрөсүзбү?"

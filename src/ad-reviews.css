@@ -1,0 +1,21 @@
+.reviews-selector { display: grid; gap: 16px; padding: 20px; background: #fff; border: 1px solid #ebe4f3; border-radius: 16px; margin-bottom: 20px; }
+.reviews-controls { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+.reviews-control { display: grid; gap: 6px; min-width: 0; color: #554963; font-size: 13px; font-weight: 700; }
+.reviews-control select, .reviews-control input { width: 100%; min-width: 0; min-height: 44px; padding: 9px 12px; border-radius: 10px; border: 1px solid #ded5e8; background: #faf8fc; color: #23192e; font: inherit; }
+.reviews-control select:focus-visible, .reviews-control input:focus-visible { outline: 2px solid #792bce; outline-offset: 1px; }
+.reviews-list { display: grid; gap: 12px; }
+.review-card { padding: 16px 20px; background: #fff; border: 1px solid #ebe4f3; border-radius: 14px; min-width: 0; }
+.review-card-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.review-author { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.review-avatar { display: grid; flex: 0 0 38px; place-items: center; height: 38px; border-radius: 10px; background: #f1e7fd; color: #6b219f; font-weight: 800; }
+.review-author-name { overflow-wrap: anywhere; }
+.review-date { display: block; margin-top: 2px; color: #706579; font-size: 12px; }
+.review-score { display: inline-flex; align-items: center; gap: 5px; padding: 5px 9px; border-radius: 8px; background: #fff2d5; color: #734600; font-weight: 800; white-space: nowrap; }
+.review-card p { margin: 14px 0; white-space: pre-wrap; overflow-wrap: anywhere; color: #30253a; line-height: 1.55; }
+.review-delete { display: inline-flex; align-items: center; gap: 6px; padding: 8px 10px; border-radius: 8px; border: 1px solid #f2d6dc; background: #fff3f5; color: #a52645; font-weight: 700; cursor: pointer; }
+.review-delete:hover { background: #fce4e9; }
+.reviews-empty { display: grid; justify-items: center; gap: 8px; padding: 36px 14px; border: 1px dashed #ded5e8; border-radius: 14px; text-align: center; color: #706579; }
+.reviews-empty svg { color: #792bce; }
+.reviews-message { margin: 0 0 14px; }
+.reviews-more { justify-self: center; width: auto; }
+@media (max-width: 620px) { .reviews-controls { grid-template-columns: 1fr; } .reviews-selector, .review-card { padding: 14px; } }
