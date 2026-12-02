@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { doc, getDoc, setDoc } from 'firebase/firestore';
-import { db } from './firebase';
+import { sendEmailVerification } from 'firebase/auth';
+import { auth, db } from './firebase';
 
 const pricingRef = doc(db, 'settings', 'adPricing');
 const defaults = { extension: 25, vip: 50, banner: 50 };
@@ -15,6 +16,8 @@ export default function AdPricing() {
   const [status, setStatus] = useState('');
   const [saving, setSaving] = useState(false);
   const [retry, setRetry] = useState(0);
+  const [showVerification, setShowVerification] = useState(false);
+  const [sendingVerification, setSendingVerification] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -25,6 +28,22 @@ export default function AdPricing() {
     });
     return () => { active = false; };
   }, [retry]);
+
+  const verifyEmail = async () => {
+    const user = auth.currentUser;
+    if (!user || sendingVerification) return;
+    setSendingVerification(true);
+    try {
+      await sendEmailVerification(user);
+      setStatus('Кат жөнөтүлдү. Каттагы шилтемени ачып, кайра «Бааларды сактоо» басыңыз.');
+    } catch (error) {
+      setStatus(error.code === 'auth/too-many-requests'
+        ? 'Көп жолу суралды. Бир аздан кийин кайра аракет кылыңыз.'
+        : 'Ырастоо катын жөнөтө албадык. Кайра аракет кылыңыз.');
+    } finally {
+      setSendingVerification(false);
+    }
+  };
 
   const save = async (event) => {
     event.preventDefault();
@@ -37,6 +56,19 @@ export default function AdPricing() {
         setStatus('Үч бааны тең оң бүтүн сан менен жазыңыз.');
         return;
       }
+      const user = auth.currentUser;
+      if (!user) {
+        setStatus('Админ аккаунту менен кайра кириңиз.');
+        return;
+      }
+      await user.reload();
+      if (!user.emailVerified) {
+        setShowVerification(true);
+        setStatus('Бааларды сактоо үчүн адегенде email дарегиңизди ырастаңыз.');
+        return;
+      }
+      await user.getIdToken(true);
+      setShowVerification(false);
       await setDoc(pricingRef, values);
       setPrices(values);
       setStatus('Баалар сакталды.');
@@ -72,6 +104,11 @@ export default function AdPricing() {
               </label>
             ))}
             <button className="primary" disabled={saving}>{saving ? 'Сакталууда…' : 'Бааларды сактоо'}</button>
+            {showVerification && (
+              <button type="button" className="primary" disabled={sendingVerification} onClick={verifyEmail}>
+                {sendingVerification ? 'Жөнөтүлүүдө…' : 'Ырастоо катын жөнөтүү'}
+              </button>
+            )}
           </>
         ) : status ? (
           <button type="button" className="primary" onClick={() => { setStatus(''); setRetry((value) => value + 1); }}>Кайра аракет кылуу</button>
