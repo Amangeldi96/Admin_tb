@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Activity, AlertTriangle, Bell, Check, ChevronRight, Clock3, Crown, FileText, Home, Image as ImageIcon, LoaderCircle, LockKeyhole, LogOut, Pin, Receipt, Search, Settings, ShieldCheck, Trash2, Unlock, UserRound, Users, X, ZoomIn, Eye, EyeOff } from 'lucide-react';
-import { collection, deleteDoc, doc, getDoc, getDocs, getDocsFromCache, increment, onSnapshot, query, serverTimestamp, setDoc, updateDoc, where, writeBatch } from 'firebase/firestore';
+import { collection, deleteDoc, doc, getDoc, getDocs, getDocsFromCache, increment, onSnapshot, query, runTransaction, serverTimestamp, setDoc, updateDoc, where, writeBatch } from 'firebase/firestore';
 import { onAuthStateChanged, signInWithEmailAndPassword, signOut } from 'firebase/auth';
 import { auth, db, functions } from './firebase';
 import { httpsCallable } from 'firebase/functions';
@@ -394,47 +394,54 @@ const approve=async item=>{
       const added=daysN*DAY_MS;
       const isNormalAd=req.requestType==='normal_ad_promotion'||req.sourceCollection==='ads';
 
-      const batch=writeBatch(db);
-      if(isNormalAd){
-        const adRef=doc(db,'ads',targetId);
-        const adSnap=await getDoc(adRef);
-        if(!adSnap.exists())throw new Error('Жарнама табылган жок (мөөнөтү бүтүп өчүп калган болушу мүмкүн)');
-        const adData=adSnap.data();
-        const category=req.categoryKey||adData.categoryKey||adData.category||'other';
-        if(req.requestedPinned){
-          const occupied=ads.filter(x=>x.id!==targetId&&x.promotionStatus==='active'&&x.isPinned===true&&(x.categoryKey||x.category||'other')===category&&toMs(x.pinnedUntil ?? x.vipUntil ?? x.expiresAt)>now).length;
-          if(occupied>=3)throw new Error('Бул категорияда VIP TOP үчүн 3 орун толгон');
+      await runTransaction(db,async transaction=>{
+        const pending=await transaction.get(requestRef);
+        if(!pending.exists())throw new Error('Сурам мурда каралган');
+        if(isNormalAd){
+          const adRef=doc(db,'ads',targetId);
+          const adSnap=await transaction.get(adRef);
+          if(!adSnap.exists())throw new Error('Жарнама табылган жок (мөөнөтү бүтүп өчүп калган болушу мүмкүн)');
+          const adData=adSnap.data();
+          const category=req.categoryKey||adData.categoryKey||adData.category||'other';
+          if(req.requestedPinned){
+            const occupied=ads.filter(x=>x.id!==targetId&&x.promotionStatus==='active'&&x.isPinned===true&&(x.categoryKey||x.category||'other')===category&&toMs(x.pinnedUntil ?? x.vipUntil ?? x.expiresAt)>now).length;
+            if(occupied>=3)throw new Error('Бул категорияда VIP TOP үчүн 3 орун толгон');
+          }
+          const previousPinEnd=adData.isPinned?toMs(adData.pinnedUntil??adData.vipUntil??adData.expiresAt):0;
+          const pinnedUntil=req.requestedPinned?Math.max(previousPinEnd,now)+added:Math.max(0,previousPinEnd);
+          const isPinned=pinnedUntil>now;
+          let expiresAt=getAdExpiry(adData).ms;
+          if(!toMs(adData.expiresAt)&&adData.userId){
+            const owner=await transaction.get(doc(db,'users',adData.userId));
+            expiresAt=getAdExpiry(adData,()=>Math.min(10,Number(owner.data()?.profileRating)||0)).ms;
+          }
+          transaction.update(adRef,{
+            promotionStatus:'active',
+            isPromoted:true,
+            isPinned,
+            pinnedUntil,
+            promotionType:isPinned?'pinned':'rotating',
+            promotionStartedAt:adData.promotionStartedAt||now,
+            vipUntil:Math.max(toMs(adData.vipUntil),now)+added,
+            expiresAt:Math.max(expiresAt,now)+added,
+            updatedAt:now,
+          });
+        }else{
+          const vipRef=doc(db,'vip_ads',targetId);
+          const vipSnap=await transaction.get(vipRef);
+          if(!vipSnap.exists())throw new Error('VIP баннер табылган жок (мөөнөтү бүтүп өчүп калган болушу мүмкүн)');
+          const source=vipSnap.data();
+          const expiresAt=getAdExpiry({...source,_collection:'vip_ads'}).ms;
+          transaction.update(vipRef,{
+            status:'active',
+            isVip:true,
+            expiresAt:Math.max(expiresAt,now)+added,
+            vipDays:Math.max(0,Number(source.vipDays||0))+daysN,
+            updatedAt:now,
+          });
         }
-        const previousPinEnd=adData.isPinned?toMs(adData.pinnedUntil??adData.vipUntil??adData.expiresAt):0;
-        const pinnedUntil=req.requestedPinned?Math.max(previousPinEnd,now)+added:Math.max(0,previousPinEnd);
-        const isPinned=pinnedUntil>now;
-        batch.update(adRef,{
-          promotionStatus:'active',
-          isPromoted:true,
-          isPinned,
-          pinnedUntil,
-          promotionType:isPinned?'pinned':'rotating',
-          promotionStartedAt:adData.promotionStartedAt||now,
-          vipUntil:Math.max(toMs(adData.vipUntil),now)+added,
-          expiresAt:Math.max(toMs(adData.expiresAt),now)+added,
-          updatedAt:now,
-        });
-      }else{
-        const vipRef=doc(db,'vip_ads',targetId);
-        const vipSnap=await getDoc(vipRef);
-        if(!vipSnap.exists())throw new Error('VIP баннер табылган жок (мөөнөтү бүтүп өчүп калган болушу мүмкүн)');
-        const source=vipSnap.data();
-        batch.update(vipRef,{
-          status:'active',
-          isVip:true,
-          expiresAt:Math.max(toMs(source.expiresAt),now)+added,
-          vipDays:Math.max(0,Number(source.vipDays||0))+daysN,
-          updatedAt:now,
-        });
-      }
-      // Жарнаманы узартуу жана сурамды жабуу — бир эле учурда (бирөө өтүп, экинчиси калбайт).
-      batch.delete(requestRef);
-      await batch.commit();
+        transaction.delete(requestRef);
+      });
 
       const label=isNormalAd?(req.requestedPinned?'Закрепленный VIP берилди':'VIP жарнама берилди'):'VIP баннер узартылды';
       await safe('log',()=>writeLog(label,`${titleOf(item)} · +${daysN} күн`));
