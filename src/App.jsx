@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Activity, AlertTriangle, Bell, Check, ChevronRight, Clock3, Crown, FileText, Home, Image as ImageIcon, LoaderCircle, LockKeyhole, LogOut, Pin, Receipt, Search, Settings, ShieldCheck, Trash2, Unlock, UserRound, Users, X, ZoomIn, Eye, EyeOff } from 'lucide-react';
-import { collection, deleteDoc, doc, getDoc, getDocs, getDocsFromCache, increment, onSnapshot, query, runTransaction, serverTimestamp, setDoc, updateDoc, where, writeBatch } from 'firebase/firestore';
+import { collection, deleteDoc, doc, getDoc, getDocs, getDocsFromCache, getDocsFromServer, increment, onSnapshot, query, runTransaction, serverTimestamp, setDoc, updateDoc, where, writeBatch } from 'firebase/firestore';
 import { onAuthStateChanged, signInWithEmailAndPassword, signOut } from 'firebase/auth';
 import { auth, db, functions } from './firebase';
 import { httpsCallable } from 'firebase/functions';
+import AdPricing from './AdPricing';
 import { ExpiryChip, ExpiryModal, formatDateTime, getAdExpiry, toMillis, useNow } from './ExpiryEditor';
 
 
@@ -55,6 +56,7 @@ function Stat({icon:Icon,label,value,color}){return <article className="stat"><i
 const receiptOf=v=>v?.receiptUrl||v?.receiptImage||v?.receiptImageUrl||v?.paymentReceipt||v?.paymentReceiptUrl||v?.paymentReceiptImage||v?.checkUrl||v?.checkImage||v?.proofUrl||v?.paymentProof||v?.receipt||v?.receiptUri||v?.receiptURL||'';
 
 const requestKind=v=>{
+  if(v?.requestType==='normal_ad_extension') return {label:'Жарнаманы узартуу',tone:'green',icon:Clock3};
 
   if(v?._collection==='ads'&&!v?.isVip&&!v?.isPromoted)
 
@@ -392,7 +394,8 @@ const approve=async item=>{
       const daysN=requestDays(req);
       if(daysN<=0)throw new Error('Узартуу мөөнөтү туура эмес');
       const added=daysN*DAY_MS;
-      const isNormalAd=req.requestType==='normal_ad_promotion'||req.sourceCollection==='ads';
+      const isExtension=req.requestType==='normal_ad_extension';
+      const isNormalAd=isExtension||req.requestType==='normal_ad_promotion'||req.sourceCollection==='ads';
 
       await runTransaction(db,async transaction=>{
         const pending=await transaction.get(requestRef);
@@ -402,10 +405,18 @@ const approve=async item=>{
           const adSnap=await transaction.get(adRef);
           if(!adSnap.exists())throw new Error('Жарнама табылган жок (мөөнөтү бүтүп өчүп калган болушу мүмкүн)');
           const adData=adSnap.data();
-          const category=req.categoryKey||adData.categoryKey||adData.category||'other';
-          if(req.requestedPinned){
-            const occupied=ads.filter(x=>x.id!==targetId&&x.promotionStatus==='active'&&x.isPinned===true&&(x.categoryKey||x.category||'other')===category&&toMs(x.pinnedUntil ?? x.vipUntil ?? x.expiresAt)>now).length;
-            if(occupied>=3)throw new Error('Бул категорияда VIP TOP үчүн 3 орун толгон');
+          if(!isExtension&&req.requestedPinned){
+            const pins=await getDocsFromServer(query(collection(db,'ads'),where('isPinned','==',true)));
+            const checkedAt=Date.now();
+            const occupied=pins.docs.filter(entry=>{
+              if(entry.id===targetId)return false;
+              const ad=entry.data();
+              const vipEnd=toMs(ad.vipUntil??ad.expiresAt);
+              const pinEnd=toMs(ad.pinnedUntil??ad.vipUntil??ad.expiresAt);
+              const adEnd=toMs(ad.expiresAt)||vipEnd;
+              return ad.promotionStatus==='active'&&Math.min(vipEnd,pinEnd,adEnd)>checkedAt;
+            }).length;
+            if(occupied>=3)throw new Error('Азыр башына бекитүүгө бош орун жок.');
           }
           const previousPinEnd=adData.isPinned?toMs(adData.pinnedUntil??adData.vipUntil??adData.expiresAt):0;
           const pinnedUntil=req.requestedPinned?Math.max(previousPinEnd,now)+added:Math.max(0,previousPinEnd);
@@ -415,13 +426,19 @@ const approve=async item=>{
             const owner=await transaction.get(doc(db,'users',adData.userId));
             expiresAt=getAdExpiry(adData,()=>Math.min(10,Number(owner.data()?.profileRating)||0)).ms;
           }
-          transaction.update(adRef,{
+          if(isExtension){
+            transaction.update(adRef,{
+              expiresAt:Math.max(expiresAt,now)+added,
+              bumpedAt:now,
+              updatedAt:now,
+            });
+          }else transaction.update(adRef,{
             promotionStatus:'active',
             isPromoted:true,
             isPinned,
             pinnedUntil,
             promotionType:isPinned?'pinned':'rotating',
-            promotionStartedAt:adData.promotionStartedAt||now,
+            promotionStartedAt:toMs(adData.vipUntil)>now?(adData.promotionStartedAt||now):now,
             vipUntil:Math.max(toMs(adData.vipUntil),now)+added,
             expiresAt:Math.max(expiresAt,now)+added,
             updatedAt:now,
@@ -443,7 +460,7 @@ const approve=async item=>{
         transaction.delete(requestRef);
       });
 
-      const label=isNormalAd?(req.requestedPinned?'Закрепленный VIP берилди':'VIP жарнама берилди'):'VIP баннер узартылды';
+      const label=isExtension?'Жарнама узартылды':isNormalAd?(req.requestedPinned?'Закрепленный VIP берилди':'VIP жарнама берилди'):'VIP баннер узартылды';
       await safe('log',()=>writeLog(label,`${titleOf(item)} · +${daysN} күн`));
       flash(`${label}: +${daysN} күн`);
       return;
@@ -583,7 +600,7 @@ return <div className="app">
 
         <div className="avatar"><UserRound/></div><div><b>Администратор</b><span>{authUser?.email}</span></div>
 
-        <button className="logout-mini" title="Чыгуу" aria-label="Аккаунттан чыгуу" onClick={()=>signOut(auth)}><LogOut/></button></div></aside><section className="workspace"><div className="topbar"><div className="mobile-brand"><Logo small/><div><b>Админ-панель</b><span>Токтогул Базар</span></div></div><label className="top-search"><Search/><input placeholder="Жарнама же колдонуучу издөө" value={globalSearch} onChange={e=>setGlobalSearch(e.target.value)} onFocus={()=>page==='dashboard'&&setPage('ads')}/></label><div className="top-actions"><button className="icon" title={notificationPermission==='granted'?'Текшерүүдөгү жарыялар':'Уведомлениени күйгүзүү'} onClick={()=>notificationPermission==='granted'?setPage('ads'):enableNotifications()}><Bell/>{pending.length>0&&<i/>}</button><button className="avatar avatar-button" title="Жөндөөлөр" onClick={()=>setPage('settings')}><UserRound/></button><button className="mobile-header-logout mobile-header-settings" title="Жөндөөлөр" aria-label="Жөндөөлөр" onClick={()=>setPage('settings')}><Settings/></button></div></div><main>{error&&<div className="error firebase-error"><AlertTriangle/>{error}</div>}{page==='dashboard'&&<Dashboard users={users} ads={ads} vipAds={vipAds} pending={pending} logs={sortedLogs} setPage={setPage}/>} {page==='ads'&&<AdsPage pending={pending} normal={normal} vip={vip} approve={approve} reject={reject} onEditExpiry={(ad,expiry)=>setExpiryTarget({ad,expiry})} ratingOf={ratingOf} busyId={busyId} globalSearch={globalSearch}/>} {page==='users'&&<UsersPage users={users} onBlock={setBlockTarget} onUnblock={unblock} onDelete={setUserDeleteTarget} globalSearch={globalSearch}/>} {page==='violations'&&<LogsPage title="Эреже бузуулар" logs={reports.length?reports:sortedLogs.filter(l=>/блок|өчүр|эреже/i.test(`${l.action} ${l.details}`))}/>} {page==='logs'&&<LogsPage logs={sortedLogs}/>} {page==='settings'&&<><header className="page-title"><div><h1>Жөндөөлөр</h1><p className="subtitle">Админ аккаунту жана система</p></div></header><div className="settings-grid"><div className="settings-card"><ShieldCheck/><div><h3>Firebase байланыш</h3><p>reklamakg-73685</p><span>Firestore менен реалдуу убакытта байланышкан.</span></div></div><div className="settings-card"><UserRound/><div><h3>Администратор</h3><p>{authUser?.email}</p><span>Жөндөөлөр компьютерде сол менюдан жана профиль иконкасынан ачылат.</span></div></div><div className="settings-card cleanup-card"><Clock3/><div><h3>Тарыхты тазалоо</h3><p>{logs.length} жазуу</p><span>Администратордун аракеттер тарыхын толугу менен өчүрөт.</span><button className="cleanup-button" onClick={clearHistory}><Trash2/>Тарыхты толук тазалоо</button></div></div><div className="settings-card cleanup-card danger-cleanup"><AlertTriangle/><div><h3>Эреже бузууларды тазалоо</h3><p>{reports.length} жазуу</p><span>Эреже бузуу боюнча бардык жазууларды толугу менен өчүрөт.</span><button className="cleanup-button danger" onClick={clearViolations}><Trash2/>Эреже бузууларды толук тазалоо</button></div></div><div className="settings-card logout-settings-card"><LogOut/><div><h3>Аккаунттан чыгуу</h3><p>{authUser?.email}</p><span>Админ аккаунтунан коопсуз чыгуу.</span><button className="settings-logout-button" onClick={()=>signOut(auth)}><LogOut/>Аккаунттан чыгуу</button></div></div></div></>}</main></section><nav className="bottom-nav">{pages.filter(([id])=>id!=='settings').map(([id,label,Icon])=><button key={id} className={page===id?'active':''} onClick={()=>{setPage(id);setGlobalSearch('')}}><Icon/><span>{id==='logs'?'Тарых':label}</span>{id==='ads'&&pending.length>0&&<em>{pending.length}</em>}</button>)}</nav>{notice&&<div className="toast">{notice}</div>}{clearTarget&&<ConfirmModal
+        <button className="logout-mini" title="Чыгуу" aria-label="Аккаунттан чыгуу" onClick={()=>signOut(auth)}><LogOut/></button></div></aside><section className="workspace"><div className="topbar"><div className="mobile-brand"><Logo small/><div><b>Админ-панель</b><span>Токтогул Базар</span></div></div><label className="top-search"><Search/><input placeholder="Жарнама же колдонуучу издөө" value={globalSearch} onChange={e=>setGlobalSearch(e.target.value)} onFocus={()=>page==='dashboard'&&setPage('ads')}/></label><div className="top-actions"><button className="icon" title={notificationPermission==='granted'?'Текшерүүдөгү жарыялар':'Уведомлениени күйгүзүү'} onClick={()=>notificationPermission==='granted'?setPage('ads'):enableNotifications()}><Bell/>{pending.length>0&&<i/>}</button><button className="avatar avatar-button" title="Жөндөөлөр" onClick={()=>setPage('settings')}><UserRound/></button><button className="mobile-header-logout mobile-header-settings" title="Жөндөөлөр" aria-label="Жөндөөлөр" onClick={()=>setPage('settings')}><Settings/></button></div></div><main>{error&&<div className="error firebase-error"><AlertTriangle/>{error}</div>}{page==='dashboard'&&<Dashboard users={users} ads={ads} vipAds={vipAds} pending={pending} logs={sortedLogs} setPage={setPage}/>} {page==='ads'&&<AdsPage pending={pending} normal={normal} vip={vip} approve={approve} reject={reject} onEditExpiry={(ad,expiry)=>setExpiryTarget({ad,expiry})} ratingOf={ratingOf} busyId={busyId} globalSearch={globalSearch}/>} {page==='users'&&<UsersPage users={users} onBlock={setBlockTarget} onUnblock={unblock} onDelete={setUserDeleteTarget} globalSearch={globalSearch}/>} {page==='violations'&&<LogsPage title="Эреже бузуулар" logs={reports.length?reports:sortedLogs.filter(l=>/блок|өчүр|эреже/i.test(`${l.action} ${l.details}`))}/>} {page==='logs'&&<LogsPage logs={sortedLogs}/>} {page==='settings'&&<><header className="page-title"><div><h1>Жөндөөлөр</h1><p className="subtitle">Админ аккаунту жана система</p></div></header><div className="settings-grid"><AdPricing/><div className="settings-card"><ShieldCheck/><div><h3>Firebase байланыш</h3><p>reklamakg-73685</p><span>Firestore менен реалдуу убакытта байланышкан.</span></div></div><div className="settings-card"><UserRound/><div><h3>Администратор</h3><p>{authUser?.email}</p><span>Жөндөөлөр компьютерде сол менюдан жана профиль иконкасынан ачылат.</span></div></div><div className="settings-card cleanup-card"><Clock3/><div><h3>Тарыхты тазалоо</h3><p>{logs.length} жазуу</p><span>Администратордун аракеттер тарыхын толугу менен өчүрөт.</span><button className="cleanup-button" onClick={clearHistory}><Trash2/>Тарыхты толук тазалоо</button></div></div><div className="settings-card cleanup-card danger-cleanup"><AlertTriangle/><div><h3>Эреже бузууларды тазалоо</h3><p>{reports.length} жазуу</p><span>Эреже бузуу боюнча бардык жазууларды толугу менен өчүрөт.</span><button className="cleanup-button danger" onClick={clearViolations}><Trash2/>Эреже бузууларды толук тазалоо</button></div></div><div className="settings-card logout-settings-card"><LogOut/><div><h3>Аккаунттан чыгуу</h3><p>{authUser?.email}</p><span>Админ аккаунтунан коопсуз чыгуу.</span><button className="settings-logout-button" onClick={()=>signOut(auth)}><LogOut/>Аккаунттан чыгуу</button></div></div></div></>}</main></section><nav className="bottom-nav">{pages.filter(([id])=>id!=='settings').map(([id,label,Icon])=><button key={id} className={page===id?'active':''} onClick={()=>{setPage(id);setGlobalSearch('')}}><Icon/><span>{id==='logs'?'Тарых':label}</span>{id==='ads'&&pending.length>0&&<em>{pending.length}</em>}</button>)}</nav>{notice&&<div className="toast">{notice}</div>}{clearTarget&&<ConfirmModal
 
   title={clearTarget==='history'?'Тарыхты толук тазалайсызбы?':'Эреже бузууларды толук тазалайсызбы?'}
 
