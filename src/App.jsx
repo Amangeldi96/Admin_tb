@@ -402,14 +402,18 @@ const approve=async item=>{
         const adData=adSnap.data();
         const category=req.categoryKey||adData.categoryKey||adData.category||'other';
         if(req.requestedPinned){
-          const occupied=ads.filter(x=>x.id!==targetId&&x.promotionStatus==='active'&&x.isPinned===true&&(x.categoryKey||x.category||'other')===category&&toMs(x.vipUntil)>now).length;
+          const occupied=ads.filter(x=>x.id!==targetId&&x.promotionStatus==='active'&&x.isPinned===true&&(x.categoryKey||x.category||'other')===category&&toMs(x.pinnedUntil ?? x.vipUntil ?? x.expiresAt)>now).length;
           if(occupied>=3)throw new Error('Бул категорияда VIP TOP үчүн 3 орун толгон');
         }
+        const previousPinEnd=adData.isPinned?toMs(adData.pinnedUntil??adData.vipUntil??adData.expiresAt):0;
+        const pinnedUntil=req.requestedPinned?Math.max(previousPinEnd,now)+added:Math.max(0,previousPinEnd);
+        const isPinned=pinnedUntil>now;
         batch.update(adRef,{
           promotionStatus:'active',
           isPromoted:true,
-          isPinned:Boolean(req.requestedPinned),
-          promotionType:req.requestedPinned?'pinned':'rotating',
+          isPinned,
+          pinnedUntil,
+          promotionType:isPinned?'pinned':'rotating',
           promotionStartedAt:adData.promotionStartedAt||now,
           vipUntil:Math.max(toMs(adData.vipUntil),now)+added,
           expiresAt:Math.max(toMs(adData.expiresAt),now)+added,
@@ -588,7 +592,7 @@ return <div className="app">
 
   onClose={()=>setClearTarget(null)}
 
-/>}{deleteTarget&&<ConfirmModal title={deleteTarget._collection==='vip_requests'?'Сурамды четке кагасызбы?':'Жарнаманы өчүрөсүзбү?'} text={deleteTarget._collection==='vip_requests'?`«${titleOf(deleteTarget)}» боюнча VIP сурамы өчүрүлөт жана төлөм чеги тазаланат. Негизги жарнама өчпөйт.`:`«${titleOf(deleteTarget)}» жарнамасы жана ага тиешелүү сүрөттөр тазаланат. Бул аракетти артка кайтарууга болбойт.`} confirmText={deleteTarget._collection==='vip_requests'?'Ооба, четке кагуу':'Ооба, өчүрүү'} cancelText="Жок" onConfirm={confirmDelete} onClose={()=>setDeleteTarget(null)}/>}{userDeleteTarget&&<ConfirmModal title="Колдонуучуну өчүрөсүзбү?" text={`«${userDeleteTarget.displayName||userDeleteTarget.name||userDeleteTarget.email||userDeleteTarget.id}» Firebase Authentication жана Firestore'догу ага тиешелүү маалыматтары менен толук өчүрүлөт. Бул аракетти артка кайтарууга болбойт.`} confirmText="Ооба, өчүрүү" cancelText="Жок" tone="danger" onConfirm={confirmUserDelete} onClose={()=>setUserDeleteTarget(null)}/>}}{expiryTarget&&<ExpiryModal ad={expiryTarget.ad} expiry={expiryTarget.expiry} title={titleOf(expiryTarget.ad)} onSave={saveExpiry} onClose={()=>setExpiryTarget(null)}/>}{blockTarget&&<Modal title="Убактылуу блоктоо" onClose={()=>setBlockTarget(null)}><label>Мөөнөт<select value={days} onChange={e=>setDays(e.target.value)}><option value="1">1 күн</option><option value="3">3 күн</option><option value="7">7 күн</option><option value="30">30 күн</option></select></label><label>Себеби<textarea value={reason} onChange={e=>setReason(e.target.value)}/></label><button className="danger" onClick={block}><LockKeyhole/>Блоктоо</button></Modal>}</div>}
+/>}{deleteTarget&&<ConfirmModal title={deleteTarget._collection==='vip_requests'?'Сурамды четке кагасызбы?':'Жарнаманы өчүрөсүзбү?'} text={deleteTarget._collection==='vip_requests'?`«${titleOf(deleteTarget)}» боюнча VIP сурамы өчүрүлөт жана төлөм чеги тазаланат. Негизги жарнама өчпөйт.`:`«${titleOf(deleteTarget)}» жарнамасы жана ага тиешелүү сүрөттөр тазаланат. Бул аракетти артка кайтарууга болбойт.`} confirmText={deleteTarget._collection==='vip_requests'?'Ооба, четке кагуу':'Ооба, өчүрүү'} cancelText="Жок" onConfirm={confirmDelete} onClose={()=>setDeleteTarget(null)}/>}{userDeleteTarget&&<ConfirmModal title="Колдонуучуну өчүрөсүзбү?" text={`«${userDeleteTarget.displayName||userDeleteTarget.name||userDeleteTarget.email||userDeleteTarget.id}» Firebase Authentication жана Firestore'догу ага тиешелүү маалыматтары менен толук өчүрүлөт. Бул аракетти артка кайтарууга болбойт.`} confirmText="Ооба, өчүрүү" cancelText="Жок" tone="danger" onConfirm={confirmUserDelete} onClose={()=>setUserDeleteTarget(null)}/>}{expiryTarget&&<ExpiryModal ad={expiryTarget.ad} expiry={expiryTarget.expiry} title={titleOf(expiryTarget.ad)} onSave={saveExpiry} onClose={()=>setExpiryTarget(null)}/>}{blockTarget&&<Modal title="Убактылуу блоктоо" onClose={()=>setBlockTarget(null)}><label>Мөөнөт<select value={days} onChange={e=>setDays(e.target.value)}><option value="1">1 күн</option><option value="3">3 күн</option><option value="7">7 күн</option><option value="30">30 күн</option></select></label><label>Себеби<textarea value={reason} onChange={e=>setReason(e.target.value)}/></label><button className="danger" onClick={block}><LockKeyhole/>Блоктоо</button></Modal>}</div>}
 
 
 
