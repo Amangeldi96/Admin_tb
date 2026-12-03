@@ -47,3 +47,14 @@
 .biz-image img { max-width: 86vw; max-height: 78vh; object-fit: contain; border-radius: 10px; }
 .spin { animation: biz-spin 0.9s linear infinite; }
 @keyframes biz-spin { to { transform: rotate(360deg); } }
+
+.biz-btn.danger-fill { background: #dc2626; border-color: #dc2626; color: #fff; }
+@media (max-width: 760px) {
+  .biz-grid { grid-template-columns: 1fr; }
+  .biz-actions { display: grid; grid-template-columns: 1fr 1fr; }
+  .biz-actions .biz-btn { justify-content: center; min-height: 44px; padding: 10px 8px; }
+  .biz-actions .biz-btn.danger-fill { grid-column: 1 / -1; }
+  .biz-tabs { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin-left: -2px; padding-bottom: 2px; }
+  .biz-tabs::-webkit-scrollbar { display: none; }
+  .biz-tabs button { flex-shrink: 0; }
+}

@@ -1,7 +1,9 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Check, Crown, Eye, Image as ImageIcon, LoaderCircle, Receipt, Store, Trash2, X } from 'lucide-react';
+import { Ban, Check, Crown, Eye, Image as ImageIcon, LoaderCircle, Receipt, Store, Trash2, X } from 'lucide-react';
 import {
   collection,
+  deleteDoc,
+  deleteField,
   doc,
   getDocs,
   onSnapshot,
@@ -16,6 +18,7 @@ import {
   writeBatch,
 } from 'firebase/firestore';
 import { auth, db } from './firebase';
+import { askDialog, confirmDialog, promptDialog } from './dialog';
 import './business.css';
 
 // Мобилдик колдонмодогу utils/business.ts жана utils/seller-rating.ts менен бирдей.
@@ -95,8 +98,8 @@ export default function BusinessPage({ writeLog, flash }) {
       await writeLog?.('Бизнес аккаунт ырасталды', b.name);
     }, 'Дүкөн ырасталды');
 
-  const rejectBusiness = (b) => {
-    const reason = window.prompt('Четке кагуунун себеби (колдонуучу көрөт):', 'Маалымат толук эмес');
+  const rejectBusiness = async (b) => {
+    const reason = await promptDialog('Өтүнмөнү четке кагуу', 'Себеби (колдонуучу көрөт)', 'Маалымат толук эмес', { tone: 'danger', confirmText: 'Четке кагуу', cancelText: 'Артка' });
     if (reason === null) return;
     run(b.id, async () => {
       await updateDoc(doc(db, 'businesses', b.id), { status: 'rejected', rejectReason: reason.trim() });
@@ -104,14 +107,14 @@ export default function BusinessPage({ writeLog, flash }) {
     }, 'Четке кагылды');
   };
 
-  const toggleSuspend = (b) => {
+  const toggleSuspend = async (b) => {
     if (b.status === 'suspended') {
       return run(b.id, async () => {
         await updateDoc(doc(db, 'businesses', b.id), { status: 'approved', rejectReason: '' });
         await writeLog?.('Дүкөн кайра ачылды', b.name);
       }, 'Дүкөн кайра ачылды');
     }
-    const reason = window.prompt('Токтотуунун себеби (✔ белгиси алынат):', 'Эрежени бузган');
+    const reason = await promptDialog(`«${b.name}» дүкөнүн токтотуу`, 'Себеби (✔ белгиси алынат, колдонуучу көрөт)', 'Эрежени бузган', { tone: 'danger', confirmText: 'Токтотуу', cancelText: 'Артка' });
     if (reason === null) return;
     run(b.id, async () => {
       await updateDoc(doc(db, 'businesses', b.id), { status: 'suspended', rejectReason: reason.trim() });
@@ -119,17 +122,27 @@ export default function BusinessPage({ writeLog, flash }) {
     }, 'Дүкөн токтотулду');
   };
 
-  const grantPlan = (b) => {
-    const level = window.prompt('Деңгээл: start, business же pro', b.level || 'business');
-    if (!level || !LEVELS.includes(level.trim())) return;
-    const days = Number(window.prompt('Канча күнгө?', '30'));
-    if (!Number.isFinite(days) || days <= 0) return;
+  const grantPlan = async (b) => {
+    const form = await askDialog({
+      title: 'Пакет берүү',
+      text: `«${b.name}» дүкөнүнө пакетти кол менен ачуу.`,
+      fields: [
+        { name: 'level', label: 'Деңгээл', type: 'select', options: LEVELS.map((l) => [l, LEVEL_TITLES[l]]), defaultValue: b.level || 'business' },
+        { name: 'days', label: 'Канча күнгө?', type: 'number', min: 1, defaultValue: '30', required: true },
+      ],
+      confirmText: 'Пакет берүү',
+      cancelText: 'Артка',
+    });
+    if (!form) return;
+    const level = String(form.level || '');
+    const days = Number(form.days);
+    if (!LEVELS.includes(level) || !Number.isFinite(days) || days <= 0) return flash?.('Деңгээлди жана күндү туура тандаңыз');
     run(b.id, async () => {
-      const base = Math.max(Date.now(), b.level === level.trim() ? toMs(b.planUntil) : 0);
+      const base = Math.max(Date.now(), b.level === level ? toMs(b.planUntil) : 0);
       const until = base + days * DAY;
-      await updateDoc(doc(db, 'businesses', b.id), { level: level.trim(), planUntil: Timestamp.fromMillis(until) });
+      await updateDoc(doc(db, 'businesses', b.id), { level, planUntil: Timestamp.fromMillis(until) });
       await extendShopAds(b.id, until).catch(() => 0);
-      await writeLog?.('Пакет кол менен берилди', `${b.name}: ${LEVEL_TITLES[level.trim()]} ${days} күн`);
+      await writeLog?.('Пакет кол менен берилди', `${b.name}: ${LEVEL_TITLES[level]} ${days} күн`);
     }, 'Пакет берилди');
   };
 
@@ -153,8 +166,32 @@ export default function BusinessPage({ writeLog, flash }) {
       await writeLog?.('Бизнес пакет ырасталды', `${p.shopName}: ${LEVEL_TITLES[p.level]} · ${p.months} ай · ${p.amount} сом`);
     }, 'Пакет ачылды');
 
-  const rejectPayment = (p) => {
-    const reason = window.prompt('Себеби (колдонуучу көрөт):', 'Төлөм табылган жок');
+  // Бизнес аккаунтту толук жокко чыгаруу: дүкөн өчөт, колдонуучу кадимки сатуучу болуп калат,
+  // жарнамаларындагы 🏪 дүкөн белгиси алынат. Төлөмдөр тарыхы калат.
+  const cancelBusiness = async (b) => {
+    const ok = await confirmDialog(
+      'Бизнес аккаунтту жокко чыгарасызбы?',
+      `«${b.name}» дүкөнү өчүрүлөт: пакет, папкалар, галерея жана дүкөн барагы жоголот. Колдонуучу кадимки аккаунт болуп калат, жарнамалары өчпөйт. Кайра ачуу үчүн ал жаңы өтүнмө бериши керек.`,
+      { confirmText: 'Ооба, жокко чыгаруу', cancelText: 'Артка' },
+    );
+    if (!ok) return;
+    run(b.id, async () => {
+      const ads = await getDocs(query(collection(db, 'ads'), where('userId', '==', b.id)));
+      const strip = { sellerType: deleteField(), shopName: deleteField(), shopLogo: deleteField(), shopLevel: deleteField() };
+      for (let i = 0; i < ads.docs.length; i += 400) {
+        const batch = writeBatch(db);
+        ads.docs.slice(i, i + 400).forEach((d) => {
+          if (d.data().sellerType === 'business' || d.data().shopName) batch.update(d.ref, strip);
+        });
+        await batch.commit();
+      }
+      await deleteDoc(doc(db, 'businesses', b.id));
+      await writeLog?.('Бизнес аккаунт жокко чыгарылды', b.name);
+    }, 'Бизнес аккаунт жокко чыгарылды');
+  };
+
+  const rejectPayment = async (p) => {
+    const reason = await promptDialog('Төлөмдү четке кагуу', 'Себеби (колдонуучу көрөт)', 'Төлөм табылган жок', { tone: 'danger', confirmText: 'Четке кагуу', cancelText: 'Артка' });
     if (reason === null) return;
     run(p.id, async () => {
       await updateDoc(doc(db, 'businessPayments', p.id), { status: 'rejected', rejectReason: reason.trim(), reviewedAt: serverTimestamp() });
@@ -252,6 +289,7 @@ export default function BusinessPage({ writeLog, flash }) {
                 <div className="biz-actions">
                   <button className="biz-btn" disabled={busy === b.id} onClick={() => grantPlan(b)}><Crown />Пакет берүү</button>
                   <button className={`biz-btn ${b.status === 'suspended' ? 'green' : 'red'}`} disabled={busy === b.id} onClick={() => toggleSuspend(b)}>{b.status === 'suspended' ? <Check /> : <X />}{b.status === 'suspended' ? 'Кайра ачуу' : 'Токтотуу'}</button>
+                  <button className="biz-btn danger-fill" disabled={busy === b.id} onClick={() => cancelBusiness(b)}><Ban />Жокко чыгаруу</button>
                 </div>
               </article>
             );
@@ -359,7 +397,7 @@ function SellerReviews({ writeLog, flash, businesses }) {
   useEffect(() => { load(); }, []);
 
   const remove = async (r) => {
-    if (!window.confirm(`«${r.userName}» пикирин өчүрөсүзбү? Сатуучунун баасы кайра эсептелет.`)) return;
+    if (!(await confirmDialog('Пикирди өчүрөсүзбү?', `«${r.userName}» пикири өчүрүлөт. Сатуучунун баасы кайра эсептелет.`, { confirmText: 'Ооба, өчүрүү', cancelText: 'Артка' }))) return;
     setBusy(r.id + r.sellerId);
     try {
       await runTransaction(db, async (tx) => {
