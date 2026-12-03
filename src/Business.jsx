@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Ban, Check, Crown, Eye, Image as ImageIcon, LoaderCircle, Receipt, Store, Trash2, X } from 'lucide-react';
+import { Ban, Check, Crown, Eye, Image as ImageIcon, LayoutList, LoaderCircle, Receipt, Snowflake, Store, Trash2, X } from 'lucide-react';
 import {
   collection,
   deleteDoc,
@@ -19,6 +19,7 @@ import {
 } from 'firebase/firestore';
 import { auth, db } from './firebase';
 import { askDialog, confirmDialog, promptDialog } from './dialog';
+import ShopAdsBrowser, { isShopFrozen } from './ShopAds';
 import './business.css';
 
 // Мобилдик колдонмодогу utils/business.ts жана utils/seller-rating.ts менен бирдей.
@@ -42,15 +43,18 @@ const fmt = (v) => {
 const bayes = (count, sum) => (count > 0 ? Math.round(((PRIOR_COUNT * PRIOR_AVG + sum) / (PRIOR_COUNT + count)) * 100) / 100 : 0);
 const activeLevel = (b) => (b?.status === 'approved' && b.level && toMs(b.planUntil) > Date.now() ? b.level : null);
 
-// Пакет узартылганда дүкөндүн мурунку жарнамалары да жаңы мөөнөткө чейин турат.
-async function extendShopAds(uid, untilMs) {
+// Дүкөндүн пакеттеги жарнамасы саат/күн менен эсептелбейт: «чексиз» мөөнөт (2100-жыл) коюлат,
+// ал эми көрүнүшү пакетке жараша — пакет бүтсө тоңдурулат, узартылса кайра чыгат
+// (колдонмодогу utils/business.ts менен бирдей).
+const SHOP_AD_EXPIRES_MS = Date.UTC(2100, 0, 1);
+async function extendShopAds(uid) {
   const snap = await getDocs(query(collection(db, 'ads'), where('userId', '==', uid)));
   const batch = writeBatch(db);
   let n = 0;
   snap.docs.forEach((d) => {
     const ad = d.data();
-    if (ad.sellerType !== 'business' || ad.status !== 'active' || toMs(ad.expiresAt) >= untilMs) return;
-    batch.update(d.ref, { expiresAt: Timestamp.fromMillis(untilMs) });
+    if (!ad.shopLevel || toMs(ad.expiresAt) >= SHOP_AD_EXPIRES_MS) return;
+    batch.update(d.ref, { expiresAt: Timestamp.fromMillis(SHOP_AD_EXPIRES_MS) });
     n += 1;
   });
   if (n) await batch.commit();
@@ -65,8 +69,9 @@ const TABS = [
   ['reviews', 'Пикирлер'],
 ];
 
-export default function BusinessPage({ writeLog, flash }) {
+export default function BusinessPage({ writeLog, flash, ads = [], deleteAd }) {
   const [tab, setTab] = useState('requests');
+  const [openShop, setOpenShop] = useState('');
   const [businesses, setBusinesses] = useState([]);
   const [payments, setPayments] = useState([]);
   const [image, setImage] = useState('');
@@ -128,22 +133,23 @@ export default function BusinessPage({ writeLog, flash }) {
       text: `«${b.name}» дүкөнүнө пакетти кол менен ачуу.`,
       fields: [
         { name: 'level', label: 'Деңгээл', type: 'select', options: LEVELS.map((l) => [l, LEVEL_TITLES[l]]), defaultValue: b.level || 'business' },
-        { name: 'days', label: 'Канча күнгө?', type: 'number', min: 1, defaultValue: '30', required: true },
+        { name: 'months', label: 'Канча айга? (1 ай = 30 күн)', type: 'select', options: [[1, '1 ай'], [2, '2 ай'], [3, '3 ай'], [6, '6 ай'], [12, '12 ай']], defaultValue: 1 },
       ],
       confirmText: 'Пакет берүү',
       cancelText: 'Артка',
     });
     if (!form) return;
     const level = String(form.level || '');
-    const days = Number(form.days);
-    if (!LEVELS.includes(level) || !Number.isFinite(days) || days <= 0) return flash?.('Деңгээлди жана күндү туура тандаңыз');
+    const months = Number(form.months);
+    const days = months * MONTH_DAYS;
+    if (!LEVELS.includes(level) || !Number.isFinite(months) || months <= 0) return flash?.('Деңгээлди жана айды туура тандаңыз');
     run(b.id, async () => {
       const base = Math.max(Date.now(), b.level === level ? toMs(b.planUntil) : 0);
       const until = base + days * DAY;
       await updateDoc(doc(db, 'businesses', b.id), { level, planUntil: Timestamp.fromMillis(until) });
-      await extendShopAds(b.id, until).catch(() => 0);
-      await writeLog?.('Пакет кол менен берилди', `${b.name}: ${LEVEL_TITLES[level]} ${days} күн`);
-    }, 'Пакет берилди');
+      await extendShopAds(b.id).catch(() => 0);
+      await writeLog?.('Пакет кол менен берилди', `${b.name}: ${LEVEL_TITLES[level]} ${months} ай`);
+    }, isShopFrozen(b) ? 'Пакет берилди — дүкөн жибиди, жарнамалар кайра чыкты' : 'Пакет берилди');
   };
 
   const approvePayment = (p) =>
@@ -162,26 +168,31 @@ export default function BusinessPage({ writeLog, flash }) {
         tx.update(ref, { level: p.level, planUntil: Timestamp.fromMillis(until) });
         tx.update(pay, { status: 'approved', reviewedAt: serverTimestamp(), reviewedBy: auth.currentUser?.email || '' });
       });
-      if (until) await extendShopAds(p.uid, until).catch(() => 0);
+      if (until) await extendShopAds(p.uid).catch(() => 0);
       await writeLog?.('Бизнес пакет ырасталды', `${p.shopName}: ${LEVEL_TITLES[p.level]} · ${p.months} ай · ${p.amount} сом`);
     }, 'Пакет ачылды');
 
-  // Бизнес аккаунтту толук жокко чыгаруу: дүкөн өчөт, колдонуучу кадимки сатуучу болуп калат,
-  // жарнамаларындагы 🏪 дүкөн белгиси алынат. Төлөмдөр тарыхы калат.
+  // Бизнес аккаунтту толук жокко чыгаруу: дүкөн өчөт, колдонуучу кадимки сатуучу болуп калат.
+  // Жарнамаларындагы 🏪 белгиси, пакет жана тоңдуруу алынат; пакеттеги жарнамалар кадимки
+  // жарнамадай 3 күндөн кийин өчөт. Төлөмдөр тарыхы калат.
   const cancelBusiness = async (b) => {
     const ok = await confirmDialog(
       'Бизнес аккаунтту жокко чыгарасызбы?',
-      `«${b.name}» дүкөнү өчүрүлөт: пакет, папкалар, галерея жана дүкөн барагы жоголот. Колдонуучу кадимки аккаунт болуп калат, жарнамалары өчпөйт. Кайра ачуу үчүн ал жаңы өтүнмө бериши керек.`,
+      `«${b.name}» дүкөнү өчүрүлөт: пакет, папкалар, галерея, дүкөн барагы жана бардык бизнес функциялары жоголот. Колдонуучу кадимки аккаунт болуп калат, жарнамалары кадимки жарнамадай 3 күн туруп өчөт. Кайра ачуу үчүн ал жаңы өтүнмө бериши керек.`,
       { confirmText: 'Ооба, жокко чыгаруу', cancelText: 'Артка' },
     );
     if (!ok) return;
     run(b.id, async () => {
       const ads = await getDocs(query(collection(db, 'ads'), where('userId', '==', b.id)));
-      const strip = { sellerType: deleteField(), shopName: deleteField(), shopLogo: deleteField(), shopLevel: deleteField() };
+      const strip = { sellerType: deleteField(), shopName: deleteField(), shopLogo: deleteField(), shopLevel: deleteField(), frozen: deleteField() };
+      const regularUntil = Timestamp.fromMillis(Date.now() + 3 * DAY);
       for (let i = 0; i < ads.docs.length; i += 400) {
         const batch = writeBatch(db);
         ads.docs.slice(i, i + 400).forEach((d) => {
-          if (d.data().sellerType === 'business' || d.data().shopName) batch.update(d.ref, strip);
+          const ad = d.data();
+          if (ad.sellerType === 'business' || ad.shopName || ad.shopLevel || ad.frozen !== undefined) {
+            batch.update(d.ref, ad.shopLevel || toMs(ad.expiresAt) > Date.now() + 3 * DAY ? { ...strip, expiresAt: regularUntil } : strip);
+          }
         });
         await batch.commit();
       }
@@ -211,7 +222,7 @@ export default function BusinessPage({ writeLog, flash }) {
         {TABS.map(([id, label]) => {
           const count = id === 'requests' ? requests.length : id === 'payments' ? pendingPayments.length : 0;
           return (
-            <button key={id} className={tab === id ? 'active' : ''} onClick={() => setTab(id)}>
+            <button key={id} className={tab === id ? 'active' : ''} onClick={() => { setTab(id); setOpenShop(''); }}>
               {label}
               {count > 0 && <em>{count}</em>}
             </button>
@@ -271,23 +282,32 @@ export default function BusinessPage({ writeLog, flash }) {
         </div>
       )}
 
-      {tab === 'shops' && (
+      {tab === 'shops' && openShop && (
+        <ShopAdsBrowser ads={ads} deleteAd={deleteAd} writeLog={writeLog} flash={flash} initialShop={openShop} onExit={() => setOpenShop('')} />
+      )}
+
+      {tab === 'shops' && !openShop && (
         <div className="biz-grid">
           {shops.map((b) => {
             const level = activeLevel(b);
+            const frozen = isShopFrozen(b);
+            const count = ads.filter((ad) => ad.userId === b.id && (!ad._collection || ad._collection === 'ads')).length;
             return (
-              <article className="biz-card" key={b.id}>
+              <article className={`biz-card ${frozen ? 'frozen' : ''}`} key={b.id}>
                 <ShopHead b={b} />
                 <p className="biz-plan">
                   {b.status === 'suspended'
                     ? <span className="bad">⛔ Токтотулган{b.rejectReason ? `: ${b.rejectReason}` : ''}</span>
                     : level
                       ? <><span className={`biz-level ${level}`}>{LEVEL_TITLES[level]}</span> {fmt(b.planUntil)} чейин</>
-                      : <span className="bad">Пакет жок</span>}
+                      : frozen
+                        ? <span className="ice"><Snowflake />Тоңдурулган — пакет {fmt(b.planUntil)} бүткөн. Жарнамалары элге көрүнбөйт.</span>
+                        : <span className="bad">Пакет жок</span>}
                 </p>
                 <p className="biz-desc">{`Папка: ${(b.folders || []).length} · Галерея: ${(b.gallery || []).length} · ${b.phone || ''}`}</p>
                 <div className="biz-actions">
-                  <button className="biz-btn" disabled={busy === b.id} onClick={() => grantPlan(b)}><Crown />Пакет берүү</button>
+                  <button className="biz-btn" onClick={() => setOpenShop(b.id)}><LayoutList />Жарнамалары ({count})</button>
+                  <button className={`biz-btn ${frozen ? 'green' : ''}`} disabled={busy === b.id} onClick={() => grantPlan(b)}><Crown />{frozen ? 'Узартуу (жибитүү)' : 'Пакет берүү'}</button>
                   <button className={`biz-btn ${b.status === 'suspended' ? 'green' : 'red'}`} disabled={busy === b.id} onClick={() => toggleSuspend(b)}>{b.status === 'suspended' ? <Check /> : <X />}{b.status === 'suspended' ? 'Кайра ачуу' : 'Токтотуу'}</button>
                   <button className="biz-btn danger-fill" disabled={busy === b.id} onClick={() => cancelBusiness(b)}><Ban />Жокко чыгаруу</button>
                 </div>
