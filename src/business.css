@@ -1,0 +1,49 @@
+.biz-tabs { display: flex; flex-wrap: wrap; gap: 8px; margin: 4px 0 16px; }
+.biz-tabs button { display: inline-flex; align-items: center; gap: 6px; border: 1px solid #e4dcf5; background: #fff; color: #3b2a5a; border-radius: 999px; padding: 8px 16px; font-weight: 700; cursor: pointer; }
+.biz-tabs button.active { background: #7d3aef; border-color: #7d3aef; color: #fff; }
+.biz-tabs button em { font-style: normal; background: #ef4444; color: #fff; border-radius: 999px; min-width: 20px; height: 20px; display: inline-grid; place-items: center; font-size: 12px; padding: 0 6px; }
+.biz-tabs.small button { padding: 6px 12px; font-size: 13px; }
+.biz-tabs svg { width: 15px; height: 15px; }
+.biz-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 14px; }
+.biz-card { background: #fff; border: 1px solid #eee8f8; border-radius: 18px; padding: 16px; display: flex; flex-direction: column; gap: 10px; box-shadow: 0 6px 18px rgba(60, 30, 120, 0.05); }
+.biz-card.muted { opacity: 0.65; }
+.biz-head { display: flex; align-items: center; gap: 12px; }
+.biz-head img, .biz-head i { width: 52px; height: 52px; border-radius: 50%; object-fit: cover; background: #f1e9fe; display: grid; place-items: center; color: #7d3aef; }
+.biz-head b { display: block; font-size: 16px; }
+.biz-head span { color: #8a7fa0; font-size: 13px; }
+.biz-card dl { display: grid; grid-template-columns: 92px 1fr; gap: 4px 8px; margin: 0; font-size: 13px; }
+.biz-card dt { color: #8a7fa0; }
+.biz-card dd { margin: 0; font-weight: 600; word-break: break-word; }
+.biz-desc { margin: 0; color: #4b4060; font-size: 13px; line-height: 1.45; white-space: pre-wrap; }
+.biz-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: auto; }
+.biz-btn { display: inline-flex; align-items: center; gap: 6px; border: 1px solid #e4dcf5; background: #f7f3fd; color: #3b2a5a; border-radius: 12px; padding: 8px 12px; font-weight: 700; cursor: pointer; }
+.biz-btn svg { width: 16px; height: 16px; }
+.biz-btn.green { background: #16a34a; border-color: #16a34a; color: #fff; }
+.biz-btn.red { background: #fff; border-color: #ef4444; color: #dc2626; }
+.biz-btn.big { padding: 12px 22px; font-size: 15px; align-self: flex-start; }
+.biz-btn:disabled { opacity: 0.55; cursor: default; }
+.biz-pay { display: flex; gap: 12px; }
+.biz-pay p { margin: 6px 0; }
+.biz-pay small { display: block; color: #8a7fa0; font-size: 12px; }
+.biz-receipt { width: 96px; height: 128px; border-radius: 12px; border: 1px solid #eee8f8; background: #f7f3fd; overflow: hidden; cursor: zoom-in; padding: 0; display: grid; place-items: center; flex-shrink: 0; }
+.biz-receipt img { width: 100%; height: 100%; object-fit: cover; }
+.biz-level { display: inline-block; border-radius: 8px; padding: 2px 8px; font-size: 12px; font-weight: 800; color: #fff; background: #7d3aef; margin-left: 4px; }
+.biz-level.start { background: #16a34a; }
+.biz-level.business { background: #2563eb; }
+.biz-level.pro { background: #7d3aef; }
+.biz-plan { margin: 0; font-size: 14px; font-weight: 600; }
+.ok { color: #16a34a !important; font-weight: 700; }
+.bad { color: #dc2626 !important; font-weight: 700; }
+.biz-empty { color: #8a7fa0; padding: 30px; text-align: center; grid-column: 1 / -1; }
+.biz-plans { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 14px; }
+.biz-plans label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: #6b5f80; font-weight: 600; }
+.biz-plans input { border: 1px solid #e4dcf5; border-radius: 10px; padding: 9px 12px; font-size: 15px; }
+.biz-plans small { color: #8a7fa0; }
+.biz-warn { background: #fef3c7; color: #92400e; border-radius: 14px; padding: 12px 14px; margin-bottom: 12px; font-weight: 600; }
+.biz-review-top { display: flex; justify-content: space-between; gap: 8px; }
+.biz-review-top .stars { color: #f2a20c; letter-spacing: 1px; }
+.biz-card small { color: #8a7fa0; font-size: 12px; }
+.biz-image { background: #fff; border-radius: 18px; padding: 14px; max-width: 92vw; max-height: 92vh; display: flex; flex-direction: column; gap: 10px; }
+.biz-image img { max-width: 86vw; max-height: 78vh; object-fit: contain; border-radius: 10px; }
+.spin { animation: biz-spin 0.9s linear infinite; }
+@keyframes biz-spin { to { transform: rotate(360deg); } }

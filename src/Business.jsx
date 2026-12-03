@@ -1,0 +1,422 @@
+import { useEffect, useMemo, useState } from 'react';
+import { Check, Crown, Eye, Image as ImageIcon, LoaderCircle, Receipt, Store, Trash2, X } from 'lucide-react';
+import {
+  collection,
+  doc,
+  getDocs,
+  onSnapshot,
+  orderBy,
+  query,
+  runTransaction,
+  serverTimestamp,
+  setDoc,
+  Timestamp,
+  updateDoc,
+  where,
+  writeBatch,
+} from 'firebase/firestore';
+import { auth, db } from './firebase';
+import './business.css';
+
+// Мобилдик колдонмодогу utils/business.ts жана utils/seller-rating.ts менен бирдей.
+const LEVELS = ['start', 'business', 'pro'];
+const LEVEL_TITLES = { start: 'Старт', business: 'Бизнес', pro: 'PRO' };
+const DEFAULT_PLANS = {
+  start: { price: 300, dailyLimit: 10 },
+  business: { price: 700, dailyLimit: 30 },
+  pro: { price: 1500, dailyLimit: 100 },
+};
+const MONTH_DAYS = 30;
+const DAY = 86_400_000;
+const PRIOR_COUNT = 5;
+const PRIOR_AVG = 4;
+
+const toMs = (v) => v?.toMillis?.() || (typeof v?.seconds === 'number' ? v.seconds * 1000 : 0) || Number(v) || 0;
+const fmt = (v) => {
+  const ms = toMs(v);
+  return ms ? new Date(ms).toLocaleDateString('ky-KG') : '—';
+};
+const bayes = (count, sum) => (count > 0 ? Math.round(((PRIOR_COUNT * PRIOR_AVG + sum) / (PRIOR_COUNT + count)) * 100) / 100 : 0);
+const activeLevel = (b) => (b?.status === 'approved' && b.level && toMs(b.planUntil) > Date.now() ? b.level : null);
+
+// Пакет узартылганда дүкөндүн мурунку жарнамалары да жаңы мөөнөткө чейин турат.
+async function extendShopAds(uid, untilMs) {
+  const snap = await getDocs(query(collection(db, 'ads'), where('userId', '==', uid)));
+  const batch = writeBatch(db);
+  let n = 0;
+  snap.docs.forEach((d) => {
+    const ad = d.data();
+    if (ad.sellerType !== 'business' || ad.status !== 'active' || toMs(ad.expiresAt) >= untilMs) return;
+    batch.update(d.ref, { expiresAt: Timestamp.fromMillis(untilMs) });
+    n += 1;
+  });
+  if (n) await batch.commit();
+  return n;
+}
+
+const TABS = [
+  ['requests', 'Өтүнмөлөр'],
+  ['payments', 'Төлөмдөр'],
+  ['shops', 'Дүкөндөр'],
+  ['plans', 'Пакеттер'],
+  ['reviews', 'Пикирлер'],
+];
+
+export default function BusinessPage({ writeLog, flash }) {
+  const [tab, setTab] = useState('requests');
+  const [businesses, setBusinesses] = useState([]);
+  const [payments, setPayments] = useState([]);
+  const [image, setImage] = useState('');
+  const [busy, setBusy] = useState('');
+
+  useEffect(() => onSnapshot(collection(db, 'businesses'), (s) => setBusinesses(s.docs.map((d) => ({ id: d.id, ...d.data() }))), (e) => flash?.(`Дүкөндөр: ${e.message}`)), []); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => onSnapshot(collection(db, 'businessPayments'), (s) => setPayments(s.docs.map((d) => ({ id: d.id, ...d.data() })).sort((a, b) => toMs(b.createdAt) - toMs(a.createdAt))), (e) => flash?.(`Төлөмдөр: ${e.message}`)), []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const requests = businesses.filter((b) => b.status === 'pending').sort((a, b) => toMs(a.requestedAt) - toMs(b.requestedAt));
+  const shops = businesses.filter((b) => b.status === 'approved' || b.status === 'suspended');
+  const pendingPayments = payments.filter((p) => p.status === 'pending');
+
+  const run = async (id, fn, ok) => {
+    if (busy) return;
+    setBusy(id);
+    try {
+      await fn();
+      if (ok) flash?.(ok);
+    } catch (e) {
+      flash?.(`Ката: ${e.message}`);
+    } finally {
+      setBusy('');
+    }
+  };
+
+  const approveBusiness = (b) =>
+    run(b.id, async () => {
+      await updateDoc(doc(db, 'businesses', b.id), { status: 'approved', rejectReason: '', approvedAt: serverTimestamp(), approvedBy: auth.currentUser?.email || '' });
+      await writeLog?.('Бизнес аккаунт ырасталды', b.name);
+    }, 'Дүкөн ырасталды');
+
+  const rejectBusiness = (b) => {
+    const reason = window.prompt('Четке кагуунун себеби (колдонуучу көрөт):', 'Маалымат толук эмес');
+    if (reason === null) return;
+    run(b.id, async () => {
+      await updateDoc(doc(db, 'businesses', b.id), { status: 'rejected', rejectReason: reason.trim() });
+      await writeLog?.('Бизнес өтүнмө четке кагылды', `${b.name}: ${reason}`);
+    }, 'Четке кагылды');
+  };
+
+  const toggleSuspend = (b) => {
+    if (b.status === 'suspended') {
+      return run(b.id, async () => {
+        await updateDoc(doc(db, 'businesses', b.id), { status: 'approved', rejectReason: '' });
+        await writeLog?.('Дүкөн кайра ачылды', b.name);
+      }, 'Дүкөн кайра ачылды');
+    }
+    const reason = window.prompt('Токтотуунун себеби (✔ белгиси алынат):', 'Эрежени бузган');
+    if (reason === null) return;
+    run(b.id, async () => {
+      await updateDoc(doc(db, 'businesses', b.id), { status: 'suspended', rejectReason: reason.trim() });
+      await writeLog?.('Дүкөн токтотулду', `${b.name}: ${reason}`);
+    }, 'Дүкөн токтотулду');
+  };
+
+  const grantPlan = (b) => {
+    const level = window.prompt('Деңгээл: start, business же pro', b.level || 'business');
+    if (!level || !LEVELS.includes(level.trim())) return;
+    const days = Number(window.prompt('Канча күнгө?', '30'));
+    if (!Number.isFinite(days) || days <= 0) return;
+    run(b.id, async () => {
+      const base = Math.max(Date.now(), b.level === level.trim() ? toMs(b.planUntil) : 0);
+      const until = base + days * DAY;
+      await updateDoc(doc(db, 'businesses', b.id), { level: level.trim(), planUntil: Timestamp.fromMillis(until) });
+      await extendShopAds(b.id, until).catch(() => 0);
+      await writeLog?.('Пакет кол менен берилди', `${b.name}: ${LEVEL_TITLES[level.trim()]} ${days} күн`);
+    }, 'Пакет берилди');
+  };
+
+  const approvePayment = (p) =>
+    run(p.id, async () => {
+      let until = 0;
+      await runTransaction(db, async (tx) => {
+        const ref = doc(db, 'businesses', p.uid);
+        const pay = doc(db, 'businessPayments', p.id);
+        const [snap, paySnap] = await Promise.all([tx.get(ref), tx.get(pay)]);
+        if (!snap.exists()) throw new Error('Дүкөн табылган жок');
+        if (paySnap.data()?.status !== 'pending') throw new Error('Бул төлөм мурун каралган');
+        const b = snap.data();
+        // Ошол эле деңгээл узартылса — калган күндөргө кошулат; башка деңгээл болсо — бүгүндөн.
+        const base = Math.max(Date.now(), b.level === p.level ? toMs(b.planUntil) : 0);
+        until = base + Number(p.months || 1) * MONTH_DAYS * DAY;
+        tx.update(ref, { level: p.level, planUntil: Timestamp.fromMillis(until) });
+        tx.update(pay, { status: 'approved', reviewedAt: serverTimestamp(), reviewedBy: auth.currentUser?.email || '' });
+      });
+      if (until) await extendShopAds(p.uid, until).catch(() => 0);
+      await writeLog?.('Бизнес пакет ырасталды', `${p.shopName}: ${LEVEL_TITLES[p.level]} · ${p.months} ай · ${p.amount} сом`);
+    }, 'Пакет ачылды');
+
+  const rejectPayment = (p) => {
+    const reason = window.prompt('Себеби (колдонуучу көрөт):', 'Төлөм табылган жок');
+    if (reason === null) return;
+    run(p.id, async () => {
+      await updateDoc(doc(db, 'businessPayments', p.id), { status: 'rejected', rejectReason: reason.trim(), reviewedAt: serverTimestamp() });
+      await writeLog?.('Бизнес төлөм четке кагылды', `${p.shopName}: ${reason}`);
+    }, 'Төлөм четке кагылды');
+  };
+
+  return (
+    <>
+      <header className="page-title">
+        <div>
+          <h1>Бизнес аккаунттар</h1>
+          <p className="subtitle">Өтүнмөлөр, пакет төлөмдөрү, дүкөндөр, баалар жана пикирлер</p>
+        </div>
+      </header>
+      <div className="biz-tabs">
+        {TABS.map(([id, label]) => {
+          const count = id === 'requests' ? requests.length : id === 'payments' ? pendingPayments.length : 0;
+          return (
+            <button key={id} className={tab === id ? 'active' : ''} onClick={() => setTab(id)}>
+              {label}
+              {count > 0 && <em>{count}</em>}
+            </button>
+          );
+        })}
+      </div>
+
+      {tab === 'requests' && (
+        <div className="biz-grid">
+          {requests.map((b) => (
+            <article className="biz-card" key={b.id}>
+              <ShopHead b={b} />
+              <dl>
+                <dt>Категория</dt><dd>{b.category || '—'}</dd>
+                <dt>Дарек</dt><dd>{b.address || '—'}</dd>
+                <dt>Телефон</dt><dd>{b.phone || '—'}</dd>
+                <dt>Почта</dt><dd>{b.ownerEmail || b.id}</dd>
+                <dt>Убакыт</dt><dd>{b.hours ? `${b.hours.open}–${b.hours.close}` : '—'}</dd>
+                <dt>Жөнөтүлдү</dt><dd>{fmt(b.requestedAt)}</dd>
+              </dl>
+              {b.description && <p className="biz-desc">{b.description}</p>}
+              <div className="biz-actions">
+                <button className="biz-btn green" disabled={busy === b.id} onClick={() => approveBusiness(b)}>{busy === b.id ? <LoaderCircle className="spin" /> : <Check />}Ырастоо</button>
+                <button className="biz-btn red" disabled={busy === b.id} onClick={() => rejectBusiness(b)}><X />Четке кагуу</button>
+              </div>
+            </article>
+          ))}
+          {!requests.length && <p className="biz-empty">Жаңы өтүнмө жок</p>}
+        </div>
+      )}
+
+      {tab === 'payments' && (
+        <div className="biz-grid">
+          {payments.map((p) => (
+            <article className={`biz-card ${p.status !== 'pending' ? 'muted' : ''}`} key={p.id}>
+              <div className="biz-pay">
+                <button className="biz-receipt" onClick={() => p.receiptImage && setImage(p.receiptImage)}>
+                  {p.receiptImage ? <img src={p.receiptImage} alt="Чек" /> : <ImageIcon />}
+                </button>
+                <div>
+                  <b>{p.shopName || p.email}</b>
+                  <span className={`biz-level ${p.level}`}>{LEVEL_TITLES[p.level] || p.level}</span>
+                  <p>{`${p.months} ай · `}<strong>{`${p.amount} сом`}</strong></p>
+                  <small>{fmt(p.createdAt)} · {p.email}</small>
+                  {p.status !== 'pending' && <small className={p.status === 'approved' ? 'ok' : 'bad'}>{p.status === 'approved' ? '✔ Ырасталган' : `✖ Четке кагылган${p.rejectReason ? `: ${p.rejectReason}` : ''}`}</small>}
+                </div>
+              </div>
+              {p.status === 'pending' && (
+                <div className="biz-actions">
+                  <button className="biz-btn green" disabled={busy === p.id} onClick={() => approvePayment(p)}>{busy === p.id ? <LoaderCircle className="spin" /> : <Receipt />}Төлөм келди — ачуу</button>
+                  <button className="biz-btn red" disabled={busy === p.id} onClick={() => rejectPayment(p)}><X />Четке кагуу</button>
+                </div>
+              )}
+            </article>
+          ))}
+          {!payments.length && <p className="biz-empty">Төлөм жок</p>}
+        </div>
+      )}
+
+      {tab === 'shops' && (
+        <div className="biz-grid">
+          {shops.map((b) => {
+            const level = activeLevel(b);
+            return (
+              <article className="biz-card" key={b.id}>
+                <ShopHead b={b} />
+                <p className="biz-plan">
+                  {b.status === 'suspended'
+                    ? <span className="bad">⛔ Токтотулган{b.rejectReason ? `: ${b.rejectReason}` : ''}</span>
+                    : level
+                      ? <><span className={`biz-level ${level}`}>{LEVEL_TITLES[level]}</span> {fmt(b.planUntil)} чейин</>
+                      : <span className="bad">Пакет жок</span>}
+                </p>
+                <p className="biz-desc">{`Папка: ${(b.folders || []).length} · Галерея: ${(b.gallery || []).length} · ${b.phone || ''}`}</p>
+                <div className="biz-actions">
+                  <button className="biz-btn" disabled={busy === b.id} onClick={() => grantPlan(b)}><Crown />Пакет берүү</button>
+                  <button className={`biz-btn ${b.status === 'suspended' ? 'green' : 'red'}`} disabled={busy === b.id} onClick={() => toggleSuspend(b)}>{b.status === 'suspended' ? <Check /> : <X />}{b.status === 'suspended' ? 'Кайра ачуу' : 'Токтотуу'}</button>
+                </div>
+              </article>
+            );
+          })}
+          {!shops.length && <p className="biz-empty">Ырасталган дүкөн жок</p>}
+        </div>
+      )}
+
+      {tab === 'plans' && <PlansEditor writeLog={writeLog} flash={flash} />}
+      {tab === 'reviews' && <SellerReviews writeLog={writeLog} flash={flash} businesses={businesses} />}
+
+      {image && (
+        <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && setImage('')}>
+          <div className="biz-image"><img src={image} alt="Чек" /><button className="outline" onClick={() => setImage('')}>Жабуу</button></div>
+        </div>
+      )}
+    </>
+  );
+}
+
+function ShopHead({ b }) {
+  return (
+    <div className="biz-head">
+      {b.logo ? <img src={b.logo} alt="" /> : <i><Store /></i>}
+      <div>
+        <b>{b.name || 'Аты жок'}</b>
+        <span>{b.category || ''}</span>
+      </div>
+    </div>
+  );
+}
+
+function PlansEditor({ writeLog, flash }) {
+  const [plans, setPlans] = useState(null);
+  const [saving, setSaving] = useState(false);
+  const ref = doc(db, 'settings', 'businessPlans');
+
+  useEffect(() => onSnapshot(ref, (s) => {
+    const raw = s.data() || {};
+    const next = {};
+    LEVELS.forEach((l) => { next[l] = { ...DEFAULT_PLANS[l], ...(raw[l] || {}) }; });
+    setPlans(next);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, (e) => flash?.(e.message)), []);
+
+  if (!plans) return <p className="biz-empty"><LoaderCircle className="spin" /></p>;
+
+  const set = (level, key, value) => setPlans((p) => ({ ...p, [level]: { ...p[level], [key]: value } }));
+  const save = async () => {
+    const clean = {};
+    for (const l of LEVELS) {
+      const price = Math.round(Number(plans[l].price));
+      const dailyLimit = Math.round(Number(plans[l].dailyLimit));
+      if (!(price > 0) || !(dailyLimit > 0)) return flash?.(`${LEVEL_TITLES[l]}: баа жана лимит 0дөн чоң болушу керек`);
+      clean[l] = { price, dailyLimit };
+    }
+    setSaving(true);
+    try {
+      await setDoc(ref, clean);
+      await writeLog?.('Бизнес пакеттердин баасы өзгөрдү', LEVELS.map((l) => `${LEVEL_TITLES[l]} ${clean[l].price} сом/${clean[l].dailyLimit}`).join(', '));
+      flash?.('Пакеттер сакталды');
+    } catch (e) {
+      flash?.(`Ката: ${e.message}`);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div className="biz-plans">
+      {LEVELS.map((l) => (
+        <article className="biz-card" key={l}>
+          <span className={`biz-level ${l}`}>{LEVEL_TITLES[l]}</span>
+          <label>Айлык баа (сом)<input type="number" min="1" value={plans[l].price} onChange={(e) => set(l, 'price', e.target.value)} /></label>
+          <label>Күнүнө жарнама<input type="number" min="1" value={plans[l].dailyLimit} onChange={(e) => set(l, 'dailyLimit', e.target.value)} /></label>
+          <small>3 ай — 10% арзан, 6 ай — 15% арзан (колдонмо өзү эсептейт).</small>
+        </article>
+      ))}
+      <button className="biz-btn green big" disabled={saving} onClick={save}>{saving ? <LoaderCircle className="spin" /> : <Check />}Сактоо</button>
+    </div>
+  );
+}
+
+function SellerReviews({ writeLog, flash, businesses }) {
+  const [rows, setRows] = useState(null);
+  const [busy, setBusy] = useState('');
+  const [filter, setFilter] = useState('all');
+  const names = useMemo(() => Object.fromEntries(businesses.map((b) => [b.id, b.name])), [businesses]);
+
+  const load = async () => {
+    try {
+      const sellers = await getDocs(collection(db, 'sellerReviews'));
+      const all = [];
+      for (const s of sellers.docs) {
+        const reviews = await getDocs(query(collection(db, 'sellerReviews', s.id, 'reviews'), orderBy('createdAt', 'desc')));
+        reviews.docs.forEach((r) => all.push({ sellerId: s.id, stats: s.data(), id: r.id, ...r.data() }));
+      }
+      setRows(all.sort((a, b) => toMs(b.createdAt) - toMs(a.createdAt)));
+    } catch (e) {
+      flash?.(`Пикирлер: ${e.message}`);
+      setRows([]);
+    }
+  };
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => { load(); }, []);
+
+  const remove = async (r) => {
+    if (!window.confirm(`«${r.userName}» пикирин өчүрөсүзбү? Сатуучунун баасы кайра эсептелет.`)) return;
+    setBusy(r.id + r.sellerId);
+    try {
+      await runTransaction(db, async (tx) => {
+        const statsRef = doc(db, 'sellerReviews', r.sellerId);
+        const reviewRef = doc(db, 'sellerReviews', r.sellerId, 'reviews', r.id);
+        const [stats, review] = await Promise.all([tx.get(statsRef), tx.get(reviewRef)]);
+        if (!review.exists()) return;
+        const s = stats.data() || {};
+        const count = Math.max(0, Number(s.count || 0) - 1);
+        const sum = Math.max(0, Number(s.sum || 0) - Number(review.data().rating || 0));
+        const score = bayes(count, count ? sum : 0);
+        tx.delete(reviewRef);
+        tx.set(statsRef, { count, sum: count ? sum : 0, score, topSeller: count >= 5 && score >= 4.3 && Boolean(s.topSeller), updatedAt: serverTimestamp() }, { merge: true });
+      });
+      await writeLog?.('Пикир өчүрүлдү', `${r.userName}: ${r.rating}★ — ${r.text || ''}`);
+      flash?.('Пикир өчүрүлдү');
+      setRows((list) => list.filter((x) => !(x.id === r.id && x.sellerId === r.sellerId)));
+    } catch (e) {
+      flash?.(`Ката: ${e.message}`);
+    } finally {
+      setBusy('');
+    }
+  };
+
+  if (!rows) return <p className="biz-empty"><LoaderCircle className="spin" /></p>;
+  const lowSellers = [...new Map(rows.filter((r) => Number(r.stats?.count) >= 5 && Number(r.stats?.score) < 3).map((r) => [r.sellerId, r])).values()];
+  const shown = filter === 'low' ? rows.filter((r) => Number(r.rating) <= 2) : rows;
+
+  return (
+    <>
+      {lowSellers.length > 0 && (
+        <div className="biz-warn">⚠️ Төмөн баалуу сатуучулар (5+ пикир, 3.0★тен төмөн): {lowSellers.map((r) => `${names[r.sellerId] || r.sellerId.slice(0, 6)} (${Number(r.stats.score).toFixed(2)})`).join(', ')}</div>
+      )}
+      <div className="biz-tabs small">
+        <button className={filter === 'all' ? 'active' : ''} onClick={() => setFilter('all')}>Баары ({rows.length})</button>
+        <button className={filter === 'low' ? 'active' : ''} onClick={() => setFilter('low')}>1–2★</button>
+        <button onClick={() => { setRows(null); load(); }}><Eye />Жаңылоо</button>
+      </div>
+      <div className="biz-grid">
+        {shown.map((r) => (
+          <article className="biz-card" key={r.sellerId + r.id}>
+            <div className="biz-review-top">
+              <b>{r.userName || 'Колдонуучу'}</b>
+              <span className="stars">{'★'.repeat(Number(r.rating) || 0)}{'☆'.repeat(5 - (Number(r.rating) || 0))}</span>
+            </div>
+            <small>{`Сатуучу: ${names[r.sellerId] || r.sellerId.slice(0, 8)} · ★ ${Number(r.stats?.score || 0).toFixed(2)} (${r.stats?.count || 0})`}</small>
+            {r.adTitle && <small>{`Жарнама: ${r.adTitle}`}</small>}
+            {r.text && <p className="biz-desc">{r.text}</p>}
+            <small>{fmt(r.createdAt)}</small>
+            <div className="biz-actions">
+              <button className="biz-btn red" disabled={busy === r.id + r.sellerId} onClick={() => remove(r)}><Trash2 />Өчүрүү</button>
+            </div>
+          </article>
+        ))}
+        {!shown.length && <p className="biz-empty">Пикир жок</p>}
+      </div>
+    </>
+  );
+}
+
