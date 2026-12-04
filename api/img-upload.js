@@ -1,5 +1,5 @@
 // Токтогул Базар — сүрөт жүктөөнүн камдык жолу (веб үчүн).
-// ImgBB иштебей калганда браузер сүрөттү ушул жерге жөнөтөт, биз аны freeimage.host'ко өткөрөбүз.
+// ImgBB иштебей калганда браузер сүрөттү ушул жерге жөнөтөт: freeimage → pixhost → catbox.
 // freeimage.host браузерден түз кабыл албайт (CORS жок), ошондуктан ортомчу керек.
 
 export const config = { runtime: 'edge' };
@@ -8,6 +8,7 @@ const FREEIMAGE_URL = 'https://freeimage.host/api/1/upload?key=6d207e02198a847aa
 // Кээ бир серверлер UA'сыз (curl, бот) суроо-талапты «forbidden» деп кайтарат.
 const UA = 'Mozilla/5.0 (compatible; ToktogulBazar/1.0; +https://reklamakg-73685.web.app)';
 const PIXHOST_URL = 'https://api.pixhost.to/images';
+const CATBOX_URL = 'https://catbox.moe/user/api.php';
 const MAX_BYTES = 4 * 1024 * 1024;
 const ALLOWED_ORIGINS = [
   'https://reklamakg-73685.web.app',
@@ -50,7 +51,7 @@ export default async function handler(request) {
   }
 
   const errors = [];
-  for (const upload of [toFreeimage, toPixhost]) {
+  for (const upload of [toFreeimage, toPixhost, toCatbox]) {
     try {
       const url = await upload(file);
       if (url) return json({ success: true, data: { url, delete_url: '' } }, 200, origin);
@@ -83,4 +84,15 @@ async function toPixhost(file) {
   const match = thumb.match(/^https:\/\/t(\d+)\.pixhost\.to\/thumbs\/(.+)$/);
   if (!response.ok || !match) throw new Error(`pixhost: ${data?.error_msg || response.status}`);
   return `https://img${match[1]}.pixhost.to/images/${match[2]}`;
+}
+
+// 3) catbox.moe — жооп жөн текст: https://files.catbox.moe/xxxx.jpg
+async function toCatbox(file) {
+  const form = new FormData();
+  form.append('reqtype', 'fileupload');
+  form.append('fileToUpload', file, 'image.jpg');
+  const response = await fetch(CATBOX_URL, { method: 'POST', body: form, headers: { 'User-Agent': UA } });
+  const url = (await response.text().catch(() => '')).trim();
+  if (!response.ok || !/^https:\/\/files\.catbox\.moe\/\S+$/.test(url)) throw new Error(`catbox: ${response.status}`);
+  return url;
 }
