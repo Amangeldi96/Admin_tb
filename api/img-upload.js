@@ -5,6 +5,9 @@
 export const config = { runtime: 'edge' };
 
 const FREEIMAGE_URL = 'https://freeimage.host/api/1/upload?key=6d207e02198a847aa98d0a2a901485a5';
+// Кээ бир серверлер UA'сыз (curl, бот) суроо-талапты «forbidden» деп кайтарат.
+const UA = 'Mozilla/5.0 (compatible; ToktogulBazar/1.0; +https://reklamakg-73685.web.app)';
+const PIXHOST_URL = 'https://api.pixhost.to/images';
 const MAX_BYTES = 4 * 1024 * 1024;
 const ALLOWED_ORIGINS = [
   'https://reklamakg-73685.web.app',
@@ -46,19 +49,38 @@ export default async function handler(request) {
     return json({ success: false, error: { message: 'Not an image' } }, 415, origin);
   }
 
+  const errors = [];
+  for (const upload of [toFreeimage, toPixhost]) {
+    try {
+      const url = await upload(file);
+      if (url) return json({ success: true, data: { url, delete_url: '' } }, 200, origin);
+    } catch (error) {
+      errors.push(String(error?.message || error));
+    }
+  }
+  return json({ success: false, error: { message: errors.join(' | ') || 'Upload failed' } }, 502, origin);
+}
+
+// 1) freeimage.host (iili.io). Кээ бир серверлердин IP'син бөгөттөйт — анда 2-жол.
+async function toFreeimage(file) {
   const form = new FormData();
   form.append('source', file, 'image.jpg');
   form.append('format', 'json');
+  const response = await fetch(FREEIMAGE_URL, { method: 'POST', body: form, headers: { 'User-Agent': UA } });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok || !data?.image?.url) throw new Error(`freeimage: ${data?.error?.message || response.status}`);
+  return String(data.image.url);
+}
 
-  try {
-    const response = await fetch(FREEIMAGE_URL, { method: 'POST', body: form });
-    const data = await response.json().catch(() => ({}));
-    const url = data?.image?.url;
-    if (!response.ok || !url) {
-      return json({ success: false, error: { message: data?.error?.message || `Upstream ${response.status}` } }, 502, origin);
-    }
-    return json({ success: true, data: { url: String(url), delete_url: '' } }, 200, origin);
-  } catch (error) {
-    return json({ success: false, error: { message: String(error?.message || error) } }, 502, origin);
-  }
+// 2) pixhost.to — түз шилтеме: tN.pixhost.to/thumbs/... → imgN.pixhost.to/images/...
+async function toPixhost(file) {
+  const form = new FormData();
+  form.append('img', file, 'image.jpg');
+  form.append('content_type', '0');
+  const response = await fetch(PIXHOST_URL, { method: 'POST', body: form, headers: { Accept: 'application/json', 'User-Agent': UA } });
+  const data = await response.json().catch(() => ({}));
+  const thumb = String(data?.th_url || '');
+  const match = thumb.match(/^https:\/\/t(\d+)\.pixhost\.to\/thumbs\/(.+)$/);
+  if (!response.ok || !match) throw new Error(`pixhost: ${data?.error_msg || response.status}`);
+  return `https://img${match[1]}.pixhost.to/images/${match[2]}`;
 }
