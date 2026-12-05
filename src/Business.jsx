@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Ban, Check, Crown, Eye, Image as ImageIcon, LayoutList, LoaderCircle, Receipt, Snowflake, Store, Trash2, X } from 'lucide-react';
+import { Ban, Bike, Check, Crown, Eye, Image as ImageIcon, LayoutList, LoaderCircle, Receipt, Snowflake, Store, Trash2, X } from 'lucide-react';
 import {
   collection,
   deleteDoc,
@@ -347,8 +347,12 @@ function PlansEditor({ writeLog, flash }) {
   const [saving, setSaving] = useState(false);
   const ref = doc(db, 'settings', 'businessPlans');
 
+  const [courier, setCourier] = useState(true);
+  const [courierBusy, setCourierBusy] = useState(false);
+
   useEffect(() => onSnapshot(ref, (s) => {
     const raw = s.data() || {};
+    setCourier(raw.courierEnabled !== false);
     const next = {};
     LEVELS.forEach((l) => { next[l] = { ...DEFAULT_PLANS[l], ...(raw[l] || {}) }; });
     setPlans(next);
@@ -368,7 +372,8 @@ function PlansEditor({ writeLog, flash }) {
     }
     setSaving(true);
     try {
-      await setDoc(ref, clean);
+      // merge: курьер белгиси жана башка талаалар (productLimit) өчүп кетпейт.
+      await setDoc(ref, clean, { merge: true });
       await writeLog?.('Бизнес пакеттердин баасы өзгөрдү', LEVELS.map((l) => `${LEVEL_TITLES[l]} ${clean[l].price} сом/${clean[l].dailyLimit}`).join(', '));
       flash?.('Пакеттер сакталды');
     } catch (e) {
@@ -378,8 +383,35 @@ function PlansEditor({ writeLog, flash }) {
     }
   };
 
+  // Курьер: өчүрүлсө дүкөндөрдө «Жеткирип берсин» боз болуп, тандалбай калат.
+  const toggleCourier = async () => {
+    const next = !courier;
+    setCourierBusy(true);
+    try {
+      await setDoc(ref, { courierEnabled: next }, { merge: true });
+      await writeLog?.(next ? 'Курьер күйгүзүлдү' : 'Курьер өчүрүлдү', next ? 'Дүкөндөрдө жеткирүү ачык' : 'Дүкөндөрдө жеткирүү жабык');
+      flash?.(next ? 'Курьер күйгүзүлдү' : 'Курьер өчүрүлдү');
+    } catch (e) {
+      flash?.(`Ката: ${e.message}`);
+    } finally {
+      setCourierBusy(false);
+    }
+  };
+
   return (
     <div className="biz-plans">
+      <article className="biz-card">
+        <span className={`biz-level ${courier ? 'business' : ''}`}><Bike size={14} /> Курьер (жеткирүү)</span>
+        <p className="biz-desc">
+          {courier
+            ? 'Күйүк — сатып алуучу заказда «Жеткирип берсин» тандай алат.'
+            : 'Өчүк — бардык дүкөндөрдө «Жеткирип берсин» боз болуп, басылбайт.'}
+        </p>
+        <button className={`biz-btn ${courier ? 'red' : 'green'}`} disabled={courierBusy} onClick={toggleCourier}>
+          {courierBusy ? <LoaderCircle className="spin" /> : <Bike />}
+          {courier ? 'Курьерди өчүрүү' : 'Курьерди күйгүзүү'}
+        </button>
+      </article>
       {LEVELS.map((l) => (
         <article className="biz-card" key={l}>
           <span className={`biz-level ${l}`}>{LEVEL_TITLES[l]}</span>

@@ -13,6 +13,8 @@ const MAX_BYTES = 4 * 1024 * 1024;
 const ALLOWED_ORIGINS = [
   'https://reklamakg-73685.web.app',
   'https://reklamakg-73685.firebaseapp.com',
+  'https://toktogulbazar.web.app',
+  'https://toktogulbazar.firebaseapp.com',
   'http://localhost:8081',
 ];
 
