@@ -47,3 +47,8 @@
   .workspace main { padding-bottom: calc(40px + env(safe-area-inset-bottom)); }
   .toast { bottom: calc(24px + env(safe-area-inset-bottom)) !important; }
 }
+
+/* Жалпы .danger стили (styles.css) диалогдун сүрөтчөсүн жана «Ооба» баскычын бузбашы үчүн. */
+.dlg .dlg-icon.danger { width: 58px; height: 58px; padding: 0; border-radius: 50%; display: grid; background: #ffe5ea; color: #dc2646; font-size: inherit; }
+.dlg .dlg-actions .dlg-ok.danger { width: auto; padding: 0 12px; border-radius: 14px; font-size: 15px; color: #fff; background: linear-gradient(120deg, #ef4444, #dc2626); }
+.dlg .dlg-actions .dlg-ok.danger svg { width: auto; }
