@@ -101,3 +101,17 @@
 .biz-card.frozen { border-color: #bae6fd; background: #f6fbff; }
 .biz-plan .ice { display: inline-flex; align-items: center; gap: 5px; color: #0369a1; font-weight: 700; }
 .biz-plan .ice svg { width: 15px; flex-shrink: 0; }
+
+.shops-switch { display: flex; align-items: center; gap: 14px; background: #fff; border: 1px solid #eee8f8; border-radius: 18px; padding: 14px 16px; margin-bottom: 16px; box-shadow: 0 6px 18px rgba(60, 30, 120, 0.05); }
+.shops-switch.off { background: #fff7f7; border-color: #f6d9d9; }
+.shops-switch > i { width: 42px; height: 42px; border-radius: 12px; background: #f1e9fd; color: #7e1ad5; display: grid; place-items: center; flex: none; }
+.shops-switch.off > i { background: #fde9e9; color: #c93b3b; }
+.shops-switch > i svg { width: 21px; height: 21px; }
+.shops-switch > div { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.shops-switch b { font-size: 15px; }
+.shops-switch span { font-size: 13px; color: #8a7fa0; }
+.shops-switch button { flex: none; width: 54px; height: 32px; border-radius: 16px; border: 0; background: #d5cfdf; padding: 3px; cursor: pointer; transition: background 0.2s; }
+.shops-switch button.on { background: #22b573; }
+.shops-switch button:disabled { opacity: 0.6; cursor: default; }
+.shops-switch button em { display: block; width: 26px; height: 26px; border-radius: 50%; background: #fff; box-shadow: 0 1px 4px rgba(0, 0, 0, 0.25); transition: transform 0.2s; }
+.shops-switch button.on em { transform: translateX(22px); }

@@ -218,6 +218,7 @@ export default function BusinessPage({ writeLog, flash, ads = [], deleteAd }) {
           <p className="subtitle">Өтүнмөлөр, пакет төлөмдөрү, дүкөндөр, баалар жана пикирлер</p>
         </div>
       </header>
+      <ShopsSwitch writeLog={writeLog} flash={flash} />
       <div className="biz-tabs">
         {TABS.map(([id, label]) => {
           const count = id === 'requests' ? requests.length : id === 'payments' ? pendingPayments.length : 0;
@@ -338,6 +339,43 @@ function ShopHead({ b }) {
         <b>{b.name || 'Аты жок'}</b>
         <span>{b.category || ''}</span>
       </div>
+    </div>
+  );
+}
+
+/** Колдонмодогу «Жарнамалар / Дүкөндөр» менюсун күйгүзүп-өчүргүч (settings/businessPlans.shopsEnabled). */
+function ShopsSwitch({ writeLog, flash }) {
+  const [enabled, setEnabled] = useState(null);
+  const [saving, setSaving] = useState(false);
+  const ref = doc(db, 'settings', 'businessPlans');
+
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => onSnapshot(ref, (s) => setEnabled(s.data()?.shopsEnabled !== false), (e) => flash?.(e.message)), []);
+
+  const toggle = async () => {
+    if (enabled === null || saving) return;
+    const next = !enabled;
+    if (!next && !(await confirmDialog('Дүкөндөр бөлүмүн өчүрөсүзбү?', 'Колдонмодо «Жарнамалар / Дүкөндөр» менюсу жоголот, баарына жарнамалар гана көрүнөт. Дүкөндөр менен товарлар өчпөйт — кайра күйгүзсөңүз баары ордуна келет.', { confirmText: 'Ооба, өчүрүү', cancelText: 'Артка' }))) return;
+    setSaving(true);
+    try {
+      await setDoc(ref, { shopsEnabled: next }, { merge: true });
+      await writeLog?.(next ? 'Дүкөндөр бөлүмү күйгүзүлдү' : 'Дүкөндөр бөлүмү өчүрүлдү', '');
+      flash?.(next ? 'Дүкөндөр бөлүмү күйгүзүлдү' : 'Дүкөндөр бөлүмү өчүрүлдү');
+    } catch (e) {
+      flash?.(`Ката: ${e.message}`);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div className={`shops-switch ${enabled === false ? 'off' : ''}`}>
+      <i><Store /></i>
+      <div>
+        <b>Дүкөндөр бөлүмү</b>
+        <span>{enabled === null ? 'Жүктөлүүдө…' : enabled ? 'Күйүк — колдонмодо «Жарнамалар / Дүкөндөр» менюсу көрүнөт' : 'Өчүк — колдонмодо жарнамалар гана көрүнөт'}</span>
+      </div>
+      <button type="button" role="switch" aria-checked={enabled === true} aria-label="Дүкөндөр бөлүмү" disabled={enabled === null || saving} className={enabled ? 'on' : ''} onClick={toggle}><em /></button>
     </div>
   );
 }
