@@ -18,6 +18,7 @@ import {
   writeBatch,
 } from 'firebase/firestore';
 import { auth, db } from './firebase';
+import FastImg from './FastImg';
 import { stripBusinessEmails } from './privacy';
 import { askDialog, confirmDialog, promptDialog } from './dialog';
 import ShopAdsBrowser, { isShopFrozen } from './ShopAds';
@@ -265,7 +266,7 @@ export default function BusinessPage({ writeLog, flash, ads = [], deleteAd, user
             <article className={`biz-card ${p.status !== 'pending' ? 'muted' : ''}`} key={p.id}>
               <div className="biz-pay">
                 <button className="biz-receipt" onClick={() => p.receiptImage && setImage(p.receiptImage)}>
-                  {p.receiptImage ? <img src={p.receiptImage} alt="Чек" /> : <ImageIcon />}
+                  {p.receiptImage ? <FastImg src={p.receiptImage} alt="Чек" /> : <ImageIcon />}
                 </button>
                 <div>
                   <b>{p.shopName || p.email}</b>
@@ -328,7 +329,7 @@ export default function BusinessPage({ writeLog, flash, ads = [], deleteAd, user
 
       {image && (
         <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && setImage('')}>
-          <div className="biz-image"><img src={image} alt="Чек" /><button className="outline" onClick={() => setImage('')}>Жабуу</button></div>
+          <div className="biz-image"><FastImg w={1400} src={image} alt="Чек" /><button className="outline" onClick={() => setImage('')}>Жабуу</button></div>
         </div>
       )}
     </>
@@ -338,7 +339,7 @@ export default function BusinessPage({ writeLog, flash, ads = [], deleteAd, user
 function ShopHead({ b }) {
   return (
     <div className="biz-head">
-      {b.logo ? <img src={b.logo} alt="" /> : <i><Store /></i>}
+      {b.logo ? <FastImg src={b.logo} alt="" /> : <i><Store /></i>}
       <div>
         <b>{b.name || 'Аты жок'}</b>
         <span>{b.category || ''}</span>

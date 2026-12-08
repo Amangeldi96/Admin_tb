@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import FastImg from './FastImg';
 import { ArrowLeft, ChevronRight, Eye, EyeOff, ImageOff, LoaderCircle, Snowflake, Store, Trash2 } from 'lucide-react';
 import { collection, onSnapshot, updateDoc, doc } from 'firebase/firestore';
 import { db } from './firebase';
@@ -110,7 +111,7 @@ export default function ShopAdsBrowser({ ads, deleteAd, writeLog, flash, initial
       <div className="shop-ads">
         <div className="shop-ads-head">
           <button className="shop-back" onClick={() => (initialShop && onExit ? onExit() : setShopId(''))}><ArrowLeft /></button>
-          {b?.logo ? <img src={b.logo} alt="" /> : <i><Store /></i>}
+          {b?.logo ? <FastImg src={b.logo} alt="" /> : <i><Store /></i>}
           <div>
             <b>{name}</b>
             <ShopStatus b={b} />
@@ -124,7 +125,7 @@ export default function ShopAdsBrowser({ ads, deleteAd, writeLog, flash, initial
             const state = adState(ad, b);
             return (
               <article key={ad.id} className={`shop-ad ${state.hidden ? 'hidden' : ''}`}>
-                {imageOf(ad) ? <img src={imageOf(ad)} alt="" /> : <i><ImageOff /></i>}
+                {imageOf(ad) ? <FastImg src={imageOf(ad)} alt="" /> : <i><ImageOff /></i>}
                 <div className="shop-ad-body">
                   <b>{ad.title || 'Аталышы жок'}</b>
                   <span>{priceOf(ad)} · {fmt(ad.createdAt)}</span>
@@ -152,7 +153,7 @@ export default function ShopAdsBrowser({ ads, deleteAd, writeLog, flash, initial
         const hidden = list.filter((ad) => adState(ad, b).hidden).length;
         return (
           <button key={id} className={`shop-row ${isShopFrozen(b) ? 'frozen' : ''}`} onClick={() => setShopId(id)}>
-            {b?.logo ? <img src={b.logo} alt="" /> : <i><Store /></i>}
+            {b?.logo ? <FastImg src={b.logo} alt="" /> : <i><Store /></i>}
             <div>
               <b>{b?.name || list[0]?.shopName || 'Дүкөн'}</b>
               <ShopStatus b={b} />
