@@ -6,7 +6,7 @@
 import { collection, collectionGroup, deleteDoc, doc, getDocs, getDocsFromServer, query, where, writeBatch } from 'firebase/firestore';
 import { db } from './firebase';
 
-const KEY = 'tb_admin_orphans_cleaned_at_v2';
+const KEY = 'tb_admin_orphans_cleaned_at_v3';
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 const deleteAll = async (refs) => {
@@ -85,8 +85,8 @@ export const cleanOrphans = async (force = false) => {
       if (root.id === 'ads' || root.id === 'vip_ads') {
         if (!alive[root.id].has(parent.id)) refs.push(d.ref);
       } else if (root.id === 'users') {
-        // Өчүрүлгөн колдонуучунун тандалмалары.
-        if (!sellerExists(parent.id)) refs.push(d.ref);
+        // Өчүрүлгөн колдонуучунун тандалмалары жана өчүрүлгөн жарнамалардын тандалмадагы көчүрмөлөрү.
+        if (!sellerExists(parent.id) || (!alive.ads.has(d.id) && !alive.vip_ads.has(d.id))) refs.push(d.ref);
       } else if (root.id === 'sellerReviews' && !sellerExists(parent.id)) {
         refs.push(d.ref);
         deadSellers.add(parent.id);
