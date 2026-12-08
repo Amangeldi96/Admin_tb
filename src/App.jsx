@@ -656,6 +656,17 @@ const deleteUserDataFromClient=async uid=>{
   await deleteDoc(doc(db,'users',uid));
 };
 
+// Кайтарат: true — өчтү; 'not-configured' — серверде ачкыч жок; false — ката.
+const deleteAuthAccount=async uid=>{
+  try{
+    const token=await auth.currentUser?.getIdToken();
+    const res=await fetch('/api/delete-user',{method:'POST',headers:{'Content-Type':'application/json',Authorization:`Bearer ${token}`},body:JSON.stringify({uid})});
+    const data=await res.json().catch(()=>({}));
+    if(res.ok&&data.ok)return true;
+    return data.error==='not-configured'?'not-configured':false;
+  }catch(e){console.warn('Auth delete:',e);return false}
+};
+
 const confirmUserDelete=async()=>{
   const u=userDeleteTarget;
   if(!u)return;
@@ -676,8 +687,10 @@ const confirmUserDelete=async()=>{
     try{
       await deleteUserDataFromClient(u.id);
       setUsers(prev=>prev.filter(x=>x.id!==u.id));
-      await safe('log',()=>writeLog('Колдонуучунун маалыматтары өчүрүлдү',name));
-      flash('Жарнамалары жана профили өчүрүлдү. Auth аккаунтун Firebase Console\'дон өчүрүңүз.');
+      // Firebase Authentication аккаунту серверден гана өчөт (api/delete-user — акысыз Vercel функциясы).
+      const authDeleted=await deleteAuthAccount(u.id);
+      await safe('log',()=>writeLog(authDeleted===true?'Колдонуучу толук өчүрүлдү':'Колдонуучунун маалыматтары өчүрүлдү',name));
+      flash(authDeleted===true?'Аккаунт толук өчүрүлдү (кирүү аккаунту менен кошо)':authDeleted==='not-configured'?'Маалыматтары өчүрүлдү. Кирүү аккаунту калды: Vercel\'де FIREBASE_SERVICE_ACCOUNT жөндөлө элек.':'Маалыматтары өчүрүлдү, бирок кирүү аккаунту өчкөн жок. Firebase Console\'дон өчүрүңүз.');
     }catch(e){flash(`Колдонуучуну өчүрүүдө ката: ${explainError(e)}`)}
   }
 };
