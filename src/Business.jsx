@@ -215,6 +215,20 @@ export default function BusinessPage({ writeLog, flash, ads = [], deleteAd, user
     }, 'Төлөм четке кагылды');
   };
 
+  // Төлөмдүн жазуусун тизмеден биротоло өчүрүү (дүкөндүн пакетине таасир этпейт).
+  const deletePayment = async (p) => {
+    const ok = await confirmDialog(
+      'Төлөмдү өчүрөсүзбү?',
+      `«${p.shopName || p.email || 'Төлөм'}» — ${p.months} ай · ${p.amount} сом. Жазуу чеги менен кошо биротоло өчөт, кайтарылбайт.${p.status === 'pending' ? ' Бул төлөм али текшериле элек!' : ' Дүкөндүн ачылган пакети өзгөрбөйт.'}`,
+      { confirmText: 'Ооба, өчүрүү', cancelText: 'Артка' },
+    );
+    if (!ok) return;
+    run(p.id, async () => {
+      await deleteDoc(doc(db, 'businessPayments', p.id));
+      await writeLog?.('Бизнес төлөм өчүрүлдү', `${p.shopName || p.email || p.id}: ${p.amount} сом`);
+    }, 'Төлөм өчүрүлдү');
+  };
+
   return (
     <>
       <header className="page-title">
@@ -276,12 +290,15 @@ export default function BusinessPage({ writeLog, flash, ads = [], deleteAd, user
                   {p.status !== 'pending' && <small className={p.status === 'approved' ? 'ok' : 'bad'}>{p.status === 'approved' ? '✔ Ырасталган' : `✖ Четке кагылган${p.rejectReason ? `: ${p.rejectReason}` : ''}`}</small>}
                 </div>
               </div>
-              {p.status === 'pending' && (
-                <div className="biz-actions">
-                  <button className="biz-btn green" disabled={busy === p.id} onClick={() => approvePayment(p)}>{busy === p.id ? <LoaderCircle className="spin" /> : <Receipt />}Төлөм келди — ачуу</button>
-                  <button className="biz-btn red" disabled={busy === p.id} onClick={() => rejectPayment(p)}><X />Четке кагуу</button>
-                </div>
-              )}
+              <div className="biz-actions">
+                {p.status === 'pending' && (
+                  <>
+                    <button className="biz-btn green" disabled={busy === p.id} onClick={() => approvePayment(p)}>{busy === p.id ? <LoaderCircle className="spin" /> : <Receipt />}Төлөм келди — ачуу</button>
+                    <button className="biz-btn red" disabled={busy === p.id} onClick={() => rejectPayment(p)}><X />Четке кагуу</button>
+                  </>
+                )}
+                <button className="biz-btn red" disabled={busy === p.id} onClick={() => deletePayment(p)}><Trash2 />Өчүрүү</button>
+              </div>
             </article>
           ))}
           {!payments.length && <p className="biz-empty">Төлөм жок</p>}
