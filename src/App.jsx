@@ -5,6 +5,7 @@ import { onAuthStateChanged, signInWithEmailAndPassword, signOut } from 'firebas
 import { auth, db, functions } from './firebase';
 import FastImg from './FastImg';
 import { receiptMap, removeEmailRecords, stripAdSecrets, usersWithEmails } from './privacy';
+import { cleanOrphans } from './orphans';
 import { httpsCallable } from 'firebase/functions';
 import AdPricing from './AdPricing';
 import AdReviews from './AdReviews';
@@ -406,7 +407,7 @@ const explainError=e=>{
 const safe=async(label,fn)=>{try{return await fn()}catch(e){console.warn(label,e);return null}};
 
 const DAY_MS=24*60*60*1000;
-const AD_SUBCOLLECTIONS={ads:['rating_favorites','callers','whatsapp_users','reviews'],vip_ads:['viewers']};
+const AD_SUBCOLLECTIONS={ads:['viewers','rating_favorites','callers','whatsapp_users','reviews'],vip_ads:['viewers']};
 
 // Жарнаманы түп-тамыры менен өчүрүү: подколлекциялар + тандалмалардагы көчүрмө + өзү.
 // (Мобилдик колдонмодогу utils/adCleanup.ts менен бирдей логика.)
@@ -425,6 +426,7 @@ const deleteAdCompletely=async(collectionName,adId)=>{
     try{const b=writeBatch(db);chunk.forEach(r=>b.delete(r));await b.commit()}
     catch{await Promise.all(chunk.map(r=>deleteDoc(r).catch(()=>{})))}
   }
+  await deleteDoc(doc(db,'adReceipts',adId)).catch(()=>{});
   await deleteDoc(adRef);
 };
 
@@ -633,6 +635,8 @@ const confirmDelete=async()=>{
 useEffect(()=>{stripAdSecrets([...ads,...vipAds]).catch(e=>console.warn('Ad cleanup:',e))},[ads,vipAds]);
 
 const[,setReceiptsTick]=useState(0);
+// Өчүрүлгөн жарнамалардан калган ички жазуулар күнүнө бир жолу тазаланат.
+useEffect(()=>{cleanOrphans().then(n=>{if(n)safe('log',()=>writeLog('Өчүрүлгөн жарнамалардын калдыктары тазаланды',`${n} жазуу`))}).catch(e=>console.warn('Orphan cleanup:',e.message))},[]);
 const toggleFreeLimit=async u=>{const next=freeLimits[u.id]===10?1:10;try{await setDoc(doc(db,'sellerPrivileges',u.id),{dailyFreeLimit:next,updatedAt:serverTimestamp(),grantedBy:authUser?.email||''},{merge:true});setFreeLimits(prev=>({...prev,[u.id]:next}));await writeLog(next===10?'10 акысыз жарыя берилди':'Акысыз жарыя 1ге кайтарылды',u.email||u.name||u.id);flash(next===10?'Күнүнө 10 акысыз жарыя берилди':'Күнүнө 1 акысыз жарыяга кайтарылды')}catch(e){setError(`Firebase: ${e.message}`)}};
 const block=async()=>{try{const blockedUntil=Date.now()+Number(days)*86400000;await setDoc(doc(db,'users',blockTarget.id),{status:'blocked',blockedUntil,blockReason:reason,warningCount:increment(1),updatedAt:serverTimestamp()},{merge:true});setUsers(prev=>prev.map(u=>u.id===blockTarget.id?{...u,status:'blocked',blockedUntil,blockReason:reason,warningCount:Number(u.warningCount||0)+1}:u));await safe('log',()=>writeLog('Колдонуучу блоктолду',`${blockTarget.displayName||blockTarget.name||blockTarget.email||blockTarget.id} · ${days} күн`));setBlockTarget(null);flash('Колдонуучу блоктолду')}catch(e){flash(`Ката: ${explainError(e)}`)}};const unblock=async u=>{try{await setDoc(doc(db,'users',u.id),{status:'active',blockedUntil:null,blockReason:null,updatedAt:serverTimestamp()},{merge:true});setUsers(prev=>prev.map(x=>x.id===u.id?{...x,status:'active',blockedUntil:null,blockReason:null}:x));await safe('log',()=>writeLog('Колдонуучу блоктон чыгарылды',u.displayName||u.name||u.email||u.id));flash('Колдонуучу блоктон чыгарылды')}catch(e){flash(`Ката: ${explainError(e)}`)}};
 
