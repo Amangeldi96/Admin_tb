@@ -18,6 +18,7 @@ import {
   writeBatch,
 } from 'firebase/firestore';
 import { auth, db } from './firebase';
+import { stripBusinessEmails } from './privacy';
 import { askDialog, confirmDialog, promptDialog } from './dialog';
 import ShopAdsBrowser, { isShopFrozen } from './ShopAds';
 import './business.css';
@@ -69,7 +70,7 @@ const TABS = [
   ['reviews', 'Пикирлер'],
 ];
 
-export default function BusinessPage({ writeLog, flash, ads = [], deleteAd }) {
+export default function BusinessPage({ writeLog, flash, ads = [], deleteAd, users = [] }) {
   const [tab, setTab] = useState('requests');
   const [openShop, setOpenShop] = useState('');
   const [businesses, setBusinesses] = useState([]);
@@ -79,6 +80,9 @@ export default function BusinessPage({ writeLog, flash, ads = [], deleteAd }) {
 
   useEffect(() => onSnapshot(collection(db, 'businesses'), (s) => setBusinesses(s.docs.map((d) => ({ id: d.id, ...d.data() }))), (e) => flash?.(`Дүкөндөр: ${e.message}`)), []); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => onSnapshot(collection(db, 'businessPayments'), (s) => setPayments(s.docs.map((d) => ({ id: d.id, ...d.data() })).sort((a, b) => toMs(b.createdAt) - toMs(a.createdAt))), (e) => flash?.(`Төлөмдөр: ${e.message}`)), []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Ээсинин email'и ачык документте сакталбайт — эскилери тазаланат.
+  useEffect(() => { stripBusinessEmails(businesses).catch((e) => console.warn('Shop cleanup:', e)); }, [businesses]);
 
   const requests = businesses.filter((b) => b.status === 'pending').sort((a, b) => toMs(a.requestedAt) - toMs(b.requestedAt));
   const shops = businesses.filter((b) => b.status === 'approved' || b.status === 'suspended');
@@ -240,7 +244,7 @@ export default function BusinessPage({ writeLog, flash, ads = [], deleteAd }) {
                 <dt>Категория</dt><dd>{b.category || '—'}</dd>
                 <dt>Дарек</dt><dd>{b.address || '—'}</dd>
                 <dt>Телефон</dt><dd>{b.phone || '—'}</dd>
-                <dt>Почта</dt><dd>{b.ownerEmail || b.id}</dd>
+                <dt>Почта</dt><dd>{b.ownerEmail || users.find((u) => u.id === b.id)?.email || b.id}</dd>
                 <dt>Убакыт</dt><dd>{b.hours ? `${b.hours.open}–${b.hours.close}` : '—'}</dd>
                 <dt>Жөнөтүлдү</dt><dd>{fmt(b.requestedAt)}</dd>
               </dl>
