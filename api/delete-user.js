@@ -12,7 +12,8 @@
 import crypto from 'node:crypto';
 
 const ADMIN_EMAILS = ['hobbyplus312@gmail.com', 'smagilov91@gmail.com'];
-const API_KEY = process.env.VITE_FIREBASE_API_KEY || process.env.FIREBASE_API_KEY || '';
+// Веб-ачкыч жашыруун эмес (браузердеги кодго да кирет); Vercel функциясына .env жетпегендиктен ушул жерде турат.
+const API_KEY = process.env.VITE_FIREBASE_API_KEY || process.env.FIREBASE_API_KEY || 'AIzaSyBenpNQgGHz8hW9nfFVxXqdbTva4b_oiUI';
 
 const b64url = (input) => Buffer.from(input).toString('base64').replace(/=+$/, '').replace(/\+/g, '-').replace(/\//g, '_');
 
