@@ -262,18 +262,21 @@ useEffect(()=>{
 
   // Users / logs / reports do not need permanent realtime listeners.
   // Read local Firestore cache first; hit the server only when cache is empty/unavailable.
-  const loadOnce=async(name,setter)=>{
+  // fresh=true: журнал менен арыздар ар дайым серверден окулат — башка түзмөктөн
+  // жазылгандары да көрүнсүн жана тазалоодо эч нерсе калбасын.
+  const loadOnce=async(name,setter,fresh=false)=>{
     try{
       let snap=null;
-      try{snap=await getDocsFromCache(collection(db,name))}catch{}
+      if(fresh){try{snap=await getDocs(collection(db,name))}catch{}}
+      if(!snap){try{snap=await getDocsFromCache(collection(db,name))}catch{}}
       if(!snap||snap.empty) snap=await getDocs(collection(db,name));
       if(alive) setter(mapDocs(snap,name));
     }catch(e){if(alive)setError(`Firebase: ${e.message}`)}
   };
   // Email жабык жыйнактан кошулат; ачык профилде калган email'дер көчүрүлүп, өчүрүлөт.
   loadOnce('users',list=>{setUsers(list);usersWithEmails(list,mapDocs).then(next=>{if(alive)setUsers(next)}).catch(e=>console.warn('Email migration:',e))});
-  loadOnce('admin_logs',setLogs);
-  loadOnce('reports',setReports);
+  loadOnce('admin_logs',setLogs,true);
+  loadOnce('reports',setReports,true);
   loadOnce('sellerPrivileges',list=>setFreeLimits(Object.fromEntries(list.map(x=>[x.id,Number(x.dailyFreeLimit)||1]))));
 
   // Keep only ad queues realtime, because these are the collections where the admin
@@ -368,6 +371,12 @@ const clearHistory=()=>setClearTarget('history');
 
 const clearViolations=()=>setClearTarget('violations');
 
+// Жыйнакты серверден толук окуп, бардык документин өчүрөт (кэштеги тизмеге ишенбейт).
+const wipeCollection=async name=>{
+  const snap=await getDocs(collection(db,name));
+  await Promise.all(snap.docs.map(d=>deleteDoc(d.ref)));
+};
+
 const confirmClear=async()=>{
 
   const target=clearTarget;
@@ -378,13 +387,15 @@ const confirmClear=async()=>{
 
     if(target==='history'){
 
-      await Promise.all(logs.map(x=>deleteDoc(doc(db,'admin_logs',x.id))));
+      await wipeCollection('admin_logs');
+      setLogs([]);
 
       flash('Тарых толугу менен тазаланды');
 
     }else if(target==='violations'){
 
-      await Promise.all(reports.map(x=>deleteDoc(doc(db,'reports',x.id))));
+      await wipeCollection('reports');
+      setReports([]);
 
       flash('Эреже бузуулар толугу менен тазаланды');
 
