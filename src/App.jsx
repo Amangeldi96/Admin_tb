@@ -5,7 +5,7 @@ import { onAuthStateChanged, signInWithEmailAndPassword, signOut } from 'firebas
 import { auth, db, functions } from './firebase';
 import FastImg from './FastImg';
 import { receiptMap, removeEmailRecords, stripAdSecrets, usersWithEmails } from './privacy';
-import { cleanOrphans } from './orphans';
+import { cleanOrphans, deleteUserLeftovers } from './orphans';
 import { httpsCallable } from 'firebase/functions';
 import AdPricing from './AdPricing';
 import AdReviews from './AdReviews';
@@ -651,6 +651,8 @@ const deleteUserDataFromClient=async uid=>{
   await Promise.all(reqs.docs.map(d=>deleteDoc(d.ref)));
   const favs=await safe('favs',()=>getDocs(collection(db,'users',uid,'favorites')));
   if(favs)await Promise.all(favs.docs.map(d=>deleteDoc(d.ref).catch(()=>{})));
+  // Пикирлери, дүкөнү, төлөмдөрү, күндүк эсеби, артыкчылыгы — эч нерсе калбайт.
+  await deleteUserLeftovers(uid);
   await deleteDoc(doc(db,'users',uid));
 };
 
@@ -663,6 +665,7 @@ const confirmUserDelete=async()=>{
   try{
     const deleteUserCompletely=httpsCallable(functions,'adminDeleteUserCompletely');
     await deleteUserCompletely({uid:u.id});
+    await deleteUserLeftovers(u.id).catch(()=>{});
     setUsers(prev=>prev.filter(x=>x.id!==u.id));
     await safe('log',()=>writeLog('Колдонуучу толук өчүрүлдү',name));
     flash('Аккаунт Firebase Auth жана Firestore маалыматтары менен толук өчүрүлдү');
