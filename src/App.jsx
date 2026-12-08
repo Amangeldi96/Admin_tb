@@ -4,7 +4,7 @@ import { collection, deleteDoc, doc, getDoc, getDocs, getDocsFromCache, getDocsF
 import { onAuthStateChanged, signInWithEmailAndPassword, signOut } from 'firebase/auth';
 import { auth, db, functions } from './firebase';
 import FastImg from './FastImg';
-import { removeEmailRecords, stripAdSecrets, usersWithEmails } from './privacy';
+import { receiptMap, removeEmailRecords, stripAdSecrets, usersWithEmails } from './privacy';
 import { httpsCallable } from 'firebase/functions';
 import AdPricing from './AdPricing';
 import AdReviews from './AdReviews';
@@ -59,7 +59,7 @@ function Empty({text}){return <div className="empty"><FileText/><b>{text}</b><sp
 
 function Stat({icon:Icon,label,value,color}){return <article className="stat"><i className={color}><Icon/></i><div><span>{label}</span><strong>{value}</strong></div></article>}
 
-const receiptOf=v=>v?.receiptUrl||v?.receiptImage||v?.receiptImageUrl||v?.paymentReceipt||v?.paymentReceiptUrl||v?.paymentReceiptImage||v?.checkUrl||v?.checkImage||v?.proofUrl||v?.paymentProof||v?.receipt||v?.receiptUri||v?.receiptURL||'';
+const receiptOf=v=>v?.receiptUrl||v?.receiptImage||v?.receiptImageUrl||v?.paymentReceipt||v?.paymentReceiptUrl||v?.paymentReceiptImage||v?.checkUrl||v?.checkImage||v?.proofUrl||v?.paymentProof||v?.receipt||v?.receiptUri||v?.receiptURL||receiptMap[v?.id]||'';
 
 const requestKind=v=>{
   if(v?.requestType==='normal_ad_extension') return {label:'Жарнаманы узартуу',tone:'green',icon:Clock3};
@@ -303,7 +303,9 @@ useEffect(()=>{
     notifyChanges(name,snap);
     setError('');
   },e=>setError(`Firebase: ${e.message}`));
-  const stops=[bind('ads',setAds),bind('vip_ads',setVipAds),bind('vip_requests',setRequests)];
+  const stops=[bind('ads',setAds),bind('vip_ads',setVipAds),bind('vip_requests',setRequests),
+    // Төлөм чектери жабык жыйнакта сакталат.
+    onSnapshot(collection(db,'adReceipts'),snap=>{snap.docs.forEach(d=>{receiptMap[d.id]=d.data().url||''});if(alive)setReceiptsTick(t=>t+1)},e=>console.warn('Receipts:',e.message))];
   return()=>{alive=false;stops.forEach(stop=>stop())};
 },[]);
 
@@ -630,6 +632,7 @@ const confirmDelete=async()=>{
 // Жарнамалардагы купуя талаалар (email, сүрөт өчүрүү шилтемелери) автоматтык тазаланат.
 useEffect(()=>{stripAdSecrets([...ads,...vipAds]).catch(e=>console.warn('Ad cleanup:',e))},[ads,vipAds]);
 
+const[,setReceiptsTick]=useState(0);
 const toggleFreeLimit=async u=>{const next=freeLimits[u.id]===10?1:10;try{await setDoc(doc(db,'sellerPrivileges',u.id),{dailyFreeLimit:next,updatedAt:serverTimestamp(),grantedBy:authUser?.email||''},{merge:true});setFreeLimits(prev=>({...prev,[u.id]:next}));await writeLog(next===10?'10 акысыз жарыя берилди':'Акысыз жарыя 1ге кайтарылды',u.email||u.name||u.id);flash(next===10?'Күнүнө 10 акысыз жарыя берилди':'Күнүнө 1 акысыз жарыяга кайтарылды')}catch(e){setError(`Firebase: ${e.message}`)}};
 const block=async()=>{try{const blockedUntil=Date.now()+Number(days)*86400000;await setDoc(doc(db,'users',blockTarget.id),{status:'blocked',blockedUntil,blockReason:reason,warningCount:increment(1),updatedAt:serverTimestamp()},{merge:true});setUsers(prev=>prev.map(u=>u.id===blockTarget.id?{...u,status:'blocked',blockedUntil,blockReason:reason,warningCount:Number(u.warningCount||0)+1}:u));await safe('log',()=>writeLog('Колдонуучу блоктолду',`${blockTarget.displayName||blockTarget.name||blockTarget.email||blockTarget.id} · ${days} күн`));setBlockTarget(null);flash('Колдонуучу блоктолду')}catch(e){flash(`Ката: ${explainError(e)}`)}};const unblock=async u=>{try{await setDoc(doc(db,'users',u.id),{status:'active',blockedUntil:null,blockReason:null,updatedAt:serverTimestamp()},{merge:true});setUsers(prev=>prev.map(x=>x.id===u.id?{...x,status:'active',blockedUntil:null,blockReason:null}:x));await safe('log',()=>writeLog('Колдонуучу блоктон чыгарылды',u.displayName||u.name||u.email||u.id));flash('Колдонуучу блоктон чыгарылды')}catch(e){flash(`Ката: ${explainError(e)}`)}};
 

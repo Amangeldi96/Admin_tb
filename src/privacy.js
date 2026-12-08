@@ -52,7 +52,10 @@ export const usersWithEmails = async (list, mapDocs) => {
   return users.map((u) => ({ ...u, email: normalize(u.email) || emails[u.id] || '' }));
 };
 
-const AD_SECRET_FIELDS = ['userEmail', 'imageDeleteUrls', 'paymentReceiptDeleteUrl'];
+const AD_SECRET_FIELDS = ['userEmail', 'imageDeleteUrls', 'paymentReceiptDeleteUrl', 'paymentReceiptImage'];
+
+/** adId → чектин шилтемеси (жабык adReceipts жыйнагынан; App.jsx толтурат). */
+export const receiptMap = {};
 const cleaned = new Set();
 
 /** Жарнамалардагы купуя талааларды тазалайт (эски колдонмо кайра жазып койсо да). */
@@ -60,9 +63,16 @@ export const stripAdSecrets = async (items) => {
   const dirty = items.filter((a) => a?.id && a._collection && !cleaned.has(`${a._collection}/${a.id}`) && AD_SECRET_FIELDS.some((f) => f in a));
   if (!dirty.length) return 0;
   dirty.forEach((a) => cleaned.add(`${a._collection}/${a.id}`));
-  for (const part of chunks(dirty, 400)) {
+  for (const part of chunks(dirty, 200)) {
     const batch = writeBatch(db);
-    part.forEach((a) => batch.update(doc(db, a._collection, a.id), Object.fromEntries(AD_SECRET_FIELDS.filter((f) => f in a).map((f) => [f, deleteField()]))));
+    part.forEach((a) => {
+      // Чек ачык жарнамадан жабык жыйнакка көчүрүлөт (эски колдонмо дагы эле жарнамага жазат).
+      if (a.paymentReceiptImage) {
+        receiptMap[a.id] = a.paymentReceiptImage;
+        batch.set(doc(db, 'adReceipts', a.id), { userId: a.userId || '', collection: a._collection, url: a.paymentReceiptImage, createdAt: serverTimestamp() });
+      }
+      batch.update(doc(db, a._collection, a.id), Object.fromEntries(AD_SECRET_FIELDS.filter((f) => f in a).map((f) => [f, deleteField()])));
+    });
     await batch.commit().catch((e) => { part.forEach((a) => cleaned.delete(`${a._collection}/${a.id}`)); throw e; });
   }
   return dirty.length;
